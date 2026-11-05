@@ -16,7 +16,8 @@
  * ==============================================================================
  */
 
-const { v4: uuidv4 } = require('uuid') || { v4: () => 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2, 9) };
+const crypto = require('crypto');
+const uuidv4 = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2, 9));
 
 /**
  * 1. NetworkLog Model

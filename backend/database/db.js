@@ -85,6 +85,11 @@ class DatabaseManager {
       );
     `);
 
+    this._ensureColumns('network_logs', {
+      id: 'TEXT',
+      timestamp_utc: 'TEXT',
+    });
+
     // 2. REPORT Table (Handbook Section 4.15)
     this.db.run(`
       CREATE TABLE IF NOT EXISTS reports (
