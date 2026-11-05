@@ -30,6 +30,9 @@ docs/FACULTY_VIVA_GUIDE.md
 .idea/
 .DS_Store
 *.swp
+.node/
+node_modules/
+*.bak
 
 # SQLite databases
 *.db
