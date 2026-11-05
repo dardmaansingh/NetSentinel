@@ -316,6 +316,12 @@ async function seedInitialData() {
          VALUES (?, 'access_point', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'online', ?, ?, ?)`,
         [ap.id, ap.name, ap.ip, ap.loc, ap.id, ap.ssid, ap.sw, ap.port, ap.vlan, now, now, now]
       );
+    } else {
+      // Ensure location, ssid, and bssid are populated if missing
+      db.execute(
+        `UPDATE network_assets SET location = ?, ssid = ? WHERE (ap_id = ? OR id = ?) AND (location IS NULL OR location = '')`,
+        [ap.loc, ap.ssid, ap.id, ap.id]
+      );
     }
   }
 

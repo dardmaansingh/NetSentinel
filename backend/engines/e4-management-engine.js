@@ -96,11 +96,12 @@ class LogAlertManagementEngine {
    */
   async storeAlert(alert) {
     if (!alert) return;
+    const alertInstance = alert instanceof Alert ? alert : new Alert(alert);
     const now = new Date().toISOString();
 
     // Lifecycle state transition: GENERATED -> STORED
-    if (alert.status === 'GENERATED' || alert.status === 'new') {
-      alert.status = 'new';
+    if (alertInstance.status === 'GENERATED' || alertInstance.status === 'new') {
+      alertInstance.status = 'new';
     }
 
     try {
@@ -114,11 +115,11 @@ class LogAlertManagementEngine {
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )`,
         [
-          alert.alert_id, alert.alert_id, alert.rule_id, alert.rule_name, alert.log_id, alert.viewed_by,
-          alert.alert_time, alert.first_seen, alert.last_seen, alert.alert_type, alert.title,
-          alert.severity, alert.confidence, alert.source_ip, alert.destination_ip, alert.ap_id,
-          alert.description, alert.status, alert.event_count, alert.assigned_to, alert.evidence,
-          alert.recommended_steps, alert.simulated, now, now
+          alertInstance.alert_id, alertInstance.alert_id, alertInstance.rule_id, alertInstance.rule_name, alertInstance.log_id, alertInstance.viewed_by,
+          alertInstance.alert_time, alertInstance.first_seen, alertInstance.last_seen, alertInstance.alert_type, alertInstance.title,
+          alertInstance.severity, alertInstance.confidence, alertInstance.source_ip, alertInstance.destination_ip, alertInstance.ap_id,
+          alertInstance.description, alertInstance.status, alertInstance.event_count, alertInstance.assigned_to, alertInstance.evidence,
+          alertInstance.recommended_steps, alertInstance.simulated, now, now
         ]
       );
 
@@ -126,10 +127,10 @@ class LogAlertManagementEngine {
 
       // Broadcast live alert via WebSocket to dashboard
       if (this.broadcastWebSocket) {
-        this.broadcastWebSocket('alert.new', alert.toJSON(true));
+        this.broadcastWebSocket('alert.new', alertInstance.toJSON(true));
       }
     } catch (err) {
-      console.error('[E4 Store Alert Error]', err.message);
+      console.error('[E4 Store Alert Error]', err.message || err);
     }
   }
 

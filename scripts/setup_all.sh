@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # NetSentinel — Automated One-Step Setup & Dependency Installer
-# Sets up Python virtual environment, installs backend & frontend dependencies,
-# and verifies database tables.
+# Sets up JavaScript/Node environment, installs dependencies,
+# seeds the database, and ingests the compressed IEEE 802.11 & security logs.
 # ==============================================================================
 set -e
 
@@ -20,62 +20,45 @@ echo -e "${BOLD}${CYAN}=========================================================
 echo -e "${BOLD}${CYAN}           NetSentinel — One-Step Environment Setup             ${NC}"
 echo -e "${BOLD}${CYAN}================================================================${NC}"
 
-# 1. PATH setup for Node
-if [ -d "/home/dardmaan/.nodejs/bin" ]; then
+# 1. PATH setup for Node & npm
+if [ -d "$ROOT_DIR/.node/bin" ]; then
+    export PATH="$ROOT_DIR/.node/bin:$PATH"
+elif [ -d "/home/dardmaan/.nodejs/bin" ]; then
     export PATH="/home/dardmaan/.nodejs/bin:$PATH"
 elif [ -d "$HOME/.nodejs/bin" ]; then
     export PATH="$HOME/.nodejs/bin:$PATH"
 fi
 
-# 2. Check Python 3
-if ! command -v python3 >/dev/null 2>&1; then
-    echo -e "${RED}[ERROR] python3 is required but not installed.${NC}" >&2
+if ! command -v node >/dev/null 2>&1; then
+    echo -e "${RED}[ERROR] node is required but not installed or found in PATH.${NC}" >&2
     exit 1
 fi
-echo -e "${GREEN}[1/4] Python 3 found:${NC} $(python3 --version)"
+echo -e "${GREEN}[1/4] Node.js runtime found:${NC} $(node -v) | $(npm -v)"
 
-# 3. Virtual Environment setup
-if [ ! -d "$ROOT_DIR/.venv" ]; then
-    echo -e "${YELLOW}[2/4] Creating Python virtual environment in .venv...${NC}"
-    python3 -m venv "$ROOT_DIR/.venv"
-else
-    echo -e "${GREEN}[2/4] Python virtual environment exists (.venv).${NC}"
+# 2. Root dependencies
+echo -e "${YELLOW}[2/4] Verifying root backend packages...${NC}"
+if [ ! -d "$ROOT_DIR/node_modules/express" ]; then
+    npm install --silent
 fi
+echo -e "${GREEN}[✓] Backend packages verified.${NC}"
 
-PYTHON_BIN="$ROOT_DIR/.venv/bin/python"
-PIP_BIN="$ROOT_DIR/.venv/bin/pip"
-
-# Install/update backend requirements
-echo -e "${YELLOW}[*] Installing/verifying backend dependencies via pip...${NC}"
-"$PIP_BIN" install -r "$ROOT_DIR/requirements.txt"
-
-# 4. Frontend dependencies
-echo -e "\n${GREEN}[3/4] Checking Node.js and npm...${NC}"
-if ! command -v npm >/dev/null 2>&1; then
-    echo -e "${RED}[ERROR] npm not found. Please install Node.js 18+ or check PATH.${NC}" >&2
-    exit 1
+# 3. Frontend dependencies
+echo -e "\n${YELLOW}[3/4] Verifying React frontend dependencies...${NC}"
+if [ ! -d "$ROOT_DIR/frontend/node_modules" ]; then
+    (cd "$ROOT_DIR/frontend" && npm install --silent)
 fi
-echo -e "      Node: $(node -v) | npm: $(npm -v)"
-echo -e "${YELLOW}[*] Installing frontend dependencies via npm...${NC}"
-(cd "$ROOT_DIR/frontend" && npm install --silent)
+echo -e "${GREEN}[✓] Frontend dependencies verified.${NC}"
 
-# 5. Database verification
-echo -e "\n${GREEN}[4/4] Verifying SQLite database and tables...${NC}"
-"$PYTHON_BIN" -c "
-import asyncio
-from backend.app.database import engine, Base
-from backend.app.models import *
-
-async def init_db():
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-asyncio.run(init_db())
-"
-echo -e "${GREEN}[✓] Database schema verified successfully.${NC}"
+# 4. Database schema, seed data & sample log ingestion
+echo -e "\n${YELLOW}[4/4] Initializing database schema & ingesting wireless sample logs...${NC}"
+node "$ROOT_DIR/backend/database/seed.js"
+node "$ROOT_DIR/backend/database/ingest-samples.js"
+echo -e "${GREEN}[✓] Database models initialized and sample logs ingested.${NC}"
 
 echo -e "\n${BOLD}${GREEN}================================================================${NC}"
 echo -e "${BOLD}${GREEN}        NetSentinel setup is complete and ready to run!        ${NC}"
 echo -e "${BOLD}${GREEN}================================================================${NC}"
 echo -e "  To start the application, simply run:  ${BOLD}${CYAN}./start.sh${NC}"
 echo -e "  Or to run in background:              ${BOLD}${CYAN}./start.sh --background${NC}"
+echo -e "  To test the system:                   ${BOLD}${CYAN}./test.sh${NC}"
 echo -e "  To stop anytime:                      ${BOLD}${CYAN}./stop.sh${NC}\n"

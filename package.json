@@ -1,0 +1,23 @@
+{
+  "name": "netsentinel-root",
+  "version": "2.0.0",
+  "private": true,
+  "description": "NetSentinel — Wireless Network Traffic Monitoring and Rule-Based Alerting System",
+  "scripts": {
+    "start": "./start.sh",
+    "dev": "./start.sh",
+    "backend": "node backend/server.js",
+    "seed": "node backend/database/seed.js",
+    "ingest": "node backend/database/ingest-samples.js",
+    "stop": "./stop.sh",
+    "setup": "./setup.sh",
+    "test": "node --test tests/test_engines.test.js tests/test_api.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "sql.js": "^1.15.2",
+    "ws": "^8.22.1"
+  }
+}

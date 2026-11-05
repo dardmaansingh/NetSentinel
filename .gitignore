@@ -48,6 +48,3 @@ node_modules/
 /stop.sh
 /run.sh
 /setup.sh
-/test.sh
-/Makefile
-/package.json

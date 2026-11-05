@@ -22,21 +22,15 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 # Ensure Node & npm in PATH
-if [ -d "/home/dardmaan/.nodejs/bin" ]; then
+if [ -d "$ROOT_DIR/.node/bin" ]; then
+    export PATH="$ROOT_DIR/.node/bin:$PATH"
+elif [ -d "/home/dardmaan/.nodejs/bin" ]; then
     export PATH="/home/dardmaan/.nodejs/bin:$PATH"
 elif [ -d "$HOME/.nodejs/bin" ]; then
     export PATH="$HOME/.nodejs/bin:$PATH"
 fi
 
-# Locate Python
-if [ -f "$ROOT_DIR/.venv/bin/python" ]; then
-    PYTHON_BIN="$ROOT_DIR/.venv/bin/python"
-elif command -v python3 >/dev/null 2>&1; then
-    PYTHON_BIN="$(command -v python3)"
-else
-    echo -e "${RED}[ERROR] Python 3 not found. Please run ./setup.sh first.${NC}" >&2
-    exit 1
-fi
+NODE_BIN="$(command -v node || echo "$ROOT_DIR/.node/bin/node")"
 
 # Locate Node/npm
 if ! command -v npm >/dev/null 2>&1; then
@@ -88,7 +82,7 @@ if [[ "$1" == "--daemon" || "$1" == "-d" || "$1" == "--background" ]]; then
     echo -e "${YELLOW}[*] Launching NetSentinel services in the background...${NC}"
 
     # Start backend
-    "$PYTHON_BIN" -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload > "$ROOT_DIR/logs/backend.log" 2>&1 &
+    "$NODE_BIN" "$ROOT_DIR/backend/server.js" > "$ROOT_DIR/logs/backend.log" 2>&1 &
     BACKEND_PID=$!
     echo "$BACKEND_PID" > "$ROOT_DIR/.netsentinel_backend.pid"
 
@@ -112,7 +106,7 @@ echo -e "${YELLOW}[*] Starting Backend and Frontend simultaneously...${NC}"
 echo -e "${YELLOW}[*] Press Ctrl+C at any time to shut down both services.${NC}\n"
 
 # Start backend with colored prefix
-"$PYTHON_BIN" -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload 2>&1 | \
+"$NODE_BIN" "$ROOT_DIR/backend/server.js" 2>&1 | \
     sed -u "s/^/$(printf "${CYAN}[BACKEND]${NC}  ")/" &
 BACKEND_PID=$!
 echo "$BACKEND_PID" > "$ROOT_DIR/.netsentinel_backend.pid"

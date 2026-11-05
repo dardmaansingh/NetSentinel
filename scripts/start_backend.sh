@@ -4,9 +4,13 @@ set -e
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
 
-echo "=== Starting NetSentinel FastAPI Backend ==="
-if [ -d ".venv" ]; then
-    source .venv/bin/activate
+if [ -d "$DIR/.node/bin" ]; then
+    export PATH="$DIR/.node/bin:$PATH"
+elif [ -d "/home/dardmaan/.nodejs/bin" ]; then
+    export PATH="/home/dardmaan/.nodejs/bin:$PATH"
+elif [ -d "$HOME/.nodejs/bin" ]; then
+    export PATH="$HOME/.nodejs/bin:$PATH"
 fi
 
-exec python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+echo "=== Starting NetSentinel JavaScript / Node.js Backend ==="
+exec node backend/server.js
