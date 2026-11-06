@@ -795,3 +795,4 @@ module.exports = {
   SCHEMA_DEFINITIONS,
   generateDDL,
 };
+

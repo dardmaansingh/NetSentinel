@@ -29,6 +29,18 @@ router.get('/:id', (req, res) => {
     if (row.extra_metadata) {
       try { meta = JSON.parse(row.extra_metadata); } catch (_) { meta = row.extra_metadata; }
     }
+    if (!meta && (row.bssid || row.rssi_dbm != null || row.frame_type)) {
+      meta = {
+        bssid: row.bssid,
+        rssi_dbm: row.rssi_dbm,
+        wifi_band: row.wifi_band,
+        wifi_channel: row.wifi_channel,
+        frame_type: row.frame_type,
+        ap_id: row.ap_id,
+        ssid: row.ssid,
+        client_mac: row.client_mac,
+      };
+    }
 
     res.json({
       id: row.log_id || row.id,
@@ -45,8 +57,12 @@ router.get('/:id', (req, res) => {
       dns_response_code: 'NOERROR',
       ap_id: row.ap_id,
       ssid: row.ssid,
-      bssid: row.bssid,
+      bssid: row.bssid || null,
       client_mac: row.client_mac,
+      rssi_dbm: row.rssi_dbm != null ? row.rssi_dbm : null,
+      wifi_band: row.wifi_band || null,
+      wifi_channel: row.wifi_channel != null ? row.wifi_channel : null,
+      frame_type: row.frame_type || null,
       switch_id: row.ap_id,
       switch_port: row.wifi_channel ? `Ch${row.wifi_channel}` : null,
       vlan_id: row.wifi_band,
@@ -65,3 +81,4 @@ router.get('/:id', (req, res) => {
 });
 
 module.exports = router;
+

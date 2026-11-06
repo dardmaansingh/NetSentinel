@@ -92,3 +92,4 @@ test('POST /api/reports/generate creates a new SOC report (Section 4.15)', async
   assert.equal(report.report_type, 'DAILY_TRAFFIC_SUMMARY');
   assert.ok(report.summary.total_logs_analyzed > 0);
 });
+

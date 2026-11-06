@@ -203,10 +203,10 @@ router.get('/access-points/:apId/events', (req, res) => {
 
     const rows = db.query(`
       SELECT * FROM (
-        SELECT log_id as id, event_time as timestamp_utc, event_type, source_ip, dns_query as domain, simulated
+        SELECT log_id as id, event_time as timestamp_utc, event_type, source_ip, destination_ip, protocol, dns_query as domain, simulated
         FROM network_logs WHERE ap_id = ?
         UNION ALL
-        SELECT id, timestamp_utc, event_type, source_ip, domain, simulated
+        SELECT id, timestamp_utc, event_type, source_ip, destination_ip, protocol, domain, simulated
         FROM network_events WHERE ap_id = ?
       ) ORDER BY timestamp_utc DESC LIMIT ? OFFSET ?
     `, [apId, apId, pageSize, offset]);
@@ -219,6 +219,8 @@ router.get('/access-points/:apId/events', (req, res) => {
         timestamp_utc: r.timestamp_utc,
         event_type: r.event_type || 'flow_record',
         source_ip: r.source_ip,
+        destination_ip: r.destination_ip,
+        protocol: r.protocol,
         domain: r.domain,
         simulated: Boolean(r.simulated),
       })),
@@ -257,3 +259,4 @@ router.get('/access-points/:apId/alerts', (req, res) => {
 });
 
 module.exports = router;
+

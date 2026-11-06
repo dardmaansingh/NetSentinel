@@ -185,65 +185,94 @@ class LogAlertManagementEngine {
 
   /**
    * Search / Filter Logs with Pagination.
+   * Builds separate WHERE clauses for network_logs and network_events since the
+   * two tables have different column names (e.g. event_time vs timestamp_utc,
+   * log_type exists only in network_logs).
    */
   searchLogs(filters = {}) {
     const page = Math.max(1, parseInt(filters.page || 1, 10));
     const pageSize = Math.min(200, Math.max(1, parseInt(filters.page_size || 50, 10)));
     const offset = (page - 1) * pageSize;
 
-    const whereClauses = [];
-    const params = [];
+    // Build separate WHERE clauses for each table
+    const nlWhere = [];  // network_logs WHERE clauses
+    const nlParams = []; // network_logs params
+    const neWhere = [];  // network_events WHERE clauses
+    const neParams = []; // network_events params
 
     if (filters.event_type && filters.event_type !== 'all') {
-      whereClauses.push('(event_type = ? OR log_type = ?)');
-      params.push(filters.event_type, filters.event_type);
+      nlWhere.push('(event_type = ? OR log_type = ?)');
+      nlParams.push(filters.event_type, filters.event_type);
+      neWhere.push('event_type = ?');
+      neParams.push(filters.event_type);
     }
     if (filters.source_ip) {
-      whereClauses.push('source_ip LIKE ?');
-      params.push(`%${filters.source_ip}%`);
+      nlWhere.push('source_ip LIKE ?');
+      nlParams.push(`%${filters.source_ip}%`);
+      neWhere.push('source_ip LIKE ?');
+      neParams.push(`%${filters.source_ip}%`);
     }
     if (filters.ap_id) {
-      whereClauses.push('ap_id = ?');
-      params.push(filters.ap_id);
+      nlWhere.push('ap_id = ?');
+      nlParams.push(filters.ap_id);
+      neWhere.push('ap_id = ?');
+      neParams.push(filters.ap_id);
     }
     if (filters.since) {
-      whereClauses.push('event_time >= ?');
-      params.push(filters.since);
+      nlWhere.push('event_time >= ?');
+      nlParams.push(filters.since);
+      neWhere.push('timestamp_utc >= ?');
+      neParams.push(filters.since);
     }
     if (filters.until) {
-      whereClauses.push('event_time <= ?');
-      params.push(filters.until);
+      nlWhere.push('event_time <= ?');
+      nlParams.push(filters.until);
+      neWhere.push('timestamp_utc <= ?');
+      neParams.push(filters.until);
     }
 
-    const whereSQL = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+    const nlWhereSQL = nlWhere.length > 0 ? `WHERE ${nlWhere.join(' AND ')}` : '';
+    const neWhereSQL = neWhere.length > 0 ? `WHERE ${neWhere.join(' AND ')}` : '';
 
     // Check count
     const countRow = db.queryOne(
       `SELECT count(*) as total FROM (
-         SELECT 1 FROM network_logs ${whereSQL}
+         SELECT 1 FROM network_logs ${nlWhereSQL}
          UNION ALL
-         SELECT 1 FROM network_events ${whereSQL}
+         SELECT 1 FROM network_events ${neWhereSQL}
        )`,
-      [...params, ...params]
+      [...nlParams, ...neParams]
     );
     const total = countRow ? countRow.total : 0;
 
-    // Fetch items with union fallback to network_events
+    // Fetch items with union of both tables
     const rows = db.query(
       `SELECT * FROM (
          SELECT log_id as id, event_time as timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, packet_size as bytes_sent, 0 as bytes_received, packet_count as packets, dns_query as domain, ap_id, ssid, bssid, client_mac, rssi_dbm, wifi_band, wifi_channel, frame_type, event_type, simulated, extra_metadata
-         FROM network_logs ${whereSQL}
+         FROM network_logs ${nlWhereSQL}
          UNION ALL
          SELECT id, timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, bytes_sent, bytes_received, packets, domain, ap_id, '' as ssid, '' as bssid, client_mac, 0 as rssi_dbm, vlan_id as wifi_band, 0 as wifi_channel, '' as frame_type, event_type, simulated, extra_metadata
-         FROM network_events ${whereSQL}
+         FROM network_events ${neWhereSQL}
        ) ORDER BY timestamp_utc DESC LIMIT ? OFFSET ?`,
-      [...params, ...params, pageSize, offset]
+      [...nlParams, ...neParams, pageSize, offset]
     );
 
     const items = rows.map(r => {
       let meta = null;
       if (r.extra_metadata) {
         try { meta = JSON.parse(r.extra_metadata); } catch (_) { meta = r.extra_metadata; }
+      }
+      if (!meta && (r.bssid || r.rssi_dbm != null || r.frame_type)) {
+        meta = {
+          bssid: r.bssid,
+          rssi_dbm: r.rssi_dbm,
+          wifi_band: r.wifi_band,
+          wifi_channel: r.wifi_channel,
+          frame_type: r.frame_type,
+          ap_id: r.ap_id,
+          ssid: r.ssid,
+          client_mac: r.client_mac,
+        };
       }
       return {
         id: r.id,
@@ -260,7 +289,12 @@ class LogAlertManagementEngine {
         dns_response_code: 'NOERROR',
         ap_id: r.ap_id,
         ssid: r.ssid,
+        bssid: r.bssid || null,
         client_mac: r.client_mac,
+        rssi_dbm: r.rssi_dbm != null ? r.rssi_dbm : null,
+        wifi_band: r.wifi_band || null,
+        wifi_channel: r.wifi_channel != null ? r.wifi_channel : null,
+        frame_type: r.frame_type || null,
         switch_id: r.ap_id,
         switch_port: r.wifi_channel ? `Ch${r.wifi_channel}` : null,
         vlan_id: r.wifi_band,

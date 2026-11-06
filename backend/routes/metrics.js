@@ -40,7 +40,7 @@ router.get('/overview', (req, res) => {
 
     // 24-hour event volume aggregation
     const hourlyData = db.query(`
-      SELECT strftime('%Y-%m-%d %H:00:00', event_time) AS hour, count(*) as count
+      SELECT strftime('%Y-%m-%dT%H:00:00Z', event_time) AS hour, count(*) as count
       FROM network_logs
       WHERE event_time IS NOT NULL
       GROUP BY hour
@@ -52,7 +52,7 @@ router.get('/overview', (req, res) => {
     let volume24h = hourlyData.reverse();
     if (volume24h.length === 0) {
       const fallbackHourly = db.query(`
-        SELECT strftime('%Y-%m-%d %H:00:00', timestamp_utc) AS hour, count(*) as count
+        SELECT strftime('%Y-%m-%dT%H:00:00Z', timestamp_utc) AS hour, count(*) as count
         FROM network_events
         GROUP BY hour
         ORDER BY hour DESC
@@ -95,3 +95,4 @@ router.get('/overview', (req, res) => {
 });
 
 module.exports = router;
+

@@ -119,3 +119,4 @@ test('E4: Log & Alert Management Engine stores and updates alert lifecycle', asy
   assert.ok(updated.notes.length >= 1);
   assert.equal(updated.notes[0].content, 'Initial triage complete; verifying PCAP.');
 });
+
