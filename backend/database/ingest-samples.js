@@ -59,6 +59,12 @@ async function ingestAllSamples() {
   ];
 
   let totalRecords = 0;
+  const knownAps = new Set();
+  const existingAps = db.query("SELECT ap_id, id FROM network_assets WHERE asset_type = 'access_point'");
+  existingAps.forEach(a => {
+    if (a.ap_id) knownAps.add(a.ap_id);
+    if (a.id) knownAps.add(a.id);
+  });
 
   for (const filename of files) {
     const filePath = path.join(sampleDir, filename);
@@ -73,6 +79,34 @@ async function ingestAllSamples() {
     console.log(`    Loaded ${records.length} records from ${filename}`);
 
     for (const record of records) {
+      // Auto-register AP asset if new
+      const apId = record.Access_Point_ID_SIMULATED || record.ap_id;
+      if (apId && !knownAps.has(apId)) {
+        const apLoc = record.AP_Location_SIMULATED || record.ap_location || 'Campus Wireless';
+        const ssid = record.SSID_SIMULATED || record.ssid || 'Campus-WiFi';
+        const now = new Date().toISOString();
+        try {
+          db.execute(`
+            INSERT INTO network_assets (
+              id, asset_type, name, ip_address, location, ap_id, ssid,
+              switch_id, switch_port, vlan_id, is_authorized, status, last_seen, created_at, updated_at
+            ) VALUES (?, 'access_point', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'online', ?, ?, ?)
+          `, [
+            apId,
+            `${apLoc} Access Point (${apId})`,
+            '10.10.x.x',
+            apLoc,
+            apId,
+            ssid,
+            `SW-${apId.split('-')[1] || 'DIST'}`,
+            `Gi0/${record.WiFi_Channel_SIMULATED || 1}`,
+            record.WiFi_Band_SIMULATED === '5GHz' ? '20' : '10',
+            now, now, now
+          ]);
+          knownAps.add(apId);
+        } catch (_) {}
+      }
+
       await e1.captureAndForward(record);
       totalRecords++;
     }
@@ -115,3 +149,4 @@ if (require.main === module) {
       process.exit(1);
     });
 }
+

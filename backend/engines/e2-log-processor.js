@@ -154,10 +154,12 @@ class LogProcessingEngine {
         }
       }
 
-      // Extract timestamp from syslog header
+      // Extract timestamp from syslog header or fallback packet
       const tsMatch = syslogMsg.match(/<\d+>\d+\s+([^\s]+)/);
-      if (tsMatch && tsMatch[1] && !data.Timestamp) {
+      if (tsMatch && tsMatch[1]) {
         data.event_time = tsMatch[1];
+      } else if (data.Timestamp) {
+        data.event_time = new Date(data.Timestamp).toISOString();
       }
     } catch (err) {
       console.warn('[E2 Syslog Parse Warning]', err.message);
@@ -189,3 +191,4 @@ module.exports = {
   LogProcessingEngine,
   e2LogProcessor,
 };
+

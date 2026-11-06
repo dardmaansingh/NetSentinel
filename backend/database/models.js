@@ -26,7 +26,7 @@ const uuidv4 = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now
 class NetworkLog {
   constructor(data = {}) {
     this.log_id = data.log_id || data.id || `LOG-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-    this.event_time = data.event_time || data.timestamp_utc || new Date().toISOString();
+    this.event_time = data.event_time || data.timestamp_utc || (data.Timestamp ? new Date(data.Timestamp).toISOString() : null) || new Date().toISOString();
     this.source_ip = data.source_ip || null;
     this.destination_ip = data.destination_ip || null;
     this.source_port = data.source_port != null ? parseInt(data.source_port, 10) : null;
@@ -57,9 +57,34 @@ class NetworkLog {
     this.to_ds = data.to_ds === true || data.to_ds === 1 || data.IEEE80211_To_DS_SIMULATED === 'True' ? 1 : 0;
     this.from_ds = data.from_ds === true || data.from_ds === 1 || data.IEEE80211_From_DS_SIMULATED === 'True' ? 1 : 0;
     this.simulated = data.simulated !== undefined ? (data.simulated ? 1 : 0) : 1;
-    this.extra_metadata = typeof data.extra_metadata === 'object' && data.extra_metadata !== null
-      ? JSON.stringify(data.extra_metadata)
-      : (data.extra_metadata || null);
+    
+    // Assemble comprehensive metadata for payload inspection
+    if (typeof data.extra_metadata === 'object' && data.extra_metadata !== null) {
+      this.extra_metadata = JSON.stringify(data.extra_metadata);
+    } else if (data.extra_metadata) {
+      this.extra_metadata = data.extra_metadata;
+    } else if (data.Data_Provenance || data.Source_Report || data.Access_Type || data.IEEE80211_Frame_Subtype_SIMULATED) {
+      this.extra_metadata = JSON.stringify({
+        provenance: data.Data_Provenance,
+        source_report: data.Source_Report,
+        source_aggregate_value: data.Source_Aggregate_Value,
+        access_type: data.Access_Type,
+        wireless_provenance: data.Wireless_Metadata_Provenance,
+        frame_type: this.frame_type,
+        frame_subtype: this.frame_subtype,
+        to_ds: this.to_ds,
+        from_ds: this.from_ds,
+        source_mac: this.source_mac,
+        destination_mac: this.destination_mac,
+        bssid: this.bssid,
+        rssi_dbm: this.rssi_dbm,
+        wifi_band: this.wifi_band,
+        wifi_channel: this.wifi_channel,
+      });
+    } else {
+      this.extra_metadata = null;
+    }
+
     this.created_at = data.created_at || new Date().toISOString();
   }
 
