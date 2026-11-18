@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# NetSentinel — Run Automated Test Suite
-# Runs the JavaScript Node.js test runner covering E1-E4, Database, and REST API
+# NetSentinel — Run Automated Test Suite (Next.js TypeScript Full-Stack)
+# Covers: E1 (Networks), E2 (Operating Systems), E3 (DSA/DAA), E4 (DBMS)
 # ==============================================================================
 set -e
 
@@ -17,7 +17,8 @@ elif [ -d "$HOME/.nodejs/bin" ]; then
 fi
 
 echo "================================================================"
-echo "  NetSentinel — Running Automated JavaScript Test Suite         "
+echo "  NetSentinel — Running Next.js TypeScript Test Suite (E1-E4)  "
 echo "================================================================"
 
-exec node --test tests/test_engines.test.js tests/test_api.test.js "$@"
+./node_modules/.bin/tsc -p tsconfig.build.json
+exec node tests/test_next_engines.test.js "$@"

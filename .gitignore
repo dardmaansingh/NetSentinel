@@ -41,7 +41,12 @@ node_modules/
 
 # Runtime PID files
 *.pid
-.netsentinel_*.pid
+.netsentinel*
+
+# Build artifacts
+.next/
+dist/
+*.tsbuildinfo
 
 # Local developer convenience scripts (root directory only)
 /start.sh

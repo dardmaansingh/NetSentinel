@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# NetSentinel — Automated One-Step Setup & Dependency Installer
-# Sets up JavaScript/Node environment, installs dependencies,
-# seeds the database, and ingests the compressed IEEE 802.11 & security logs.
+# NetSentinel — Automated Setup (Next.js TypeScript Full-Stack)
+# Sets up Next.js TypeScript environment, seeds 3NF DB, ingests sample logs
 # ==============================================================================
 set -e
 
@@ -17,10 +16,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 echo -e "${BOLD}${CYAN}================================================================${NC}"
-echo -e "${BOLD}${CYAN}           NetSentinel — One-Step Environment Setup             ${NC}"
+echo -e "${BOLD}${CYAN}      NetSentinel — Next.js TypeScript Environment Setup        ${NC}"
 echo -e "${BOLD}${CYAN}================================================================${NC}"
 
-# 1. PATH setup for Node & npm
 if [ -d "$ROOT_DIR/.node/bin" ]; then
     export PATH="$ROOT_DIR/.node/bin:$PATH"
 elif [ -d "/home/dardmaan/.nodejs/bin" ]; then
@@ -29,31 +27,22 @@ elif [ -d "$HOME/.nodejs/bin" ]; then
     export PATH="$HOME/.nodejs/bin:$PATH"
 fi
 
-if ! command -v node >/dev/null 2>&1; then
-    echo -e "${RED}[ERROR] node is required but not installed or found in PATH.${NC}" >&2
-    exit 1
-fi
-echo -e "${GREEN}[1/4] Node.js runtime found:${NC} $(node -v) | $(npm -v)"
+echo -e "${GREEN}[1/4] Node.js runtime:${NC} $(node -v) | $(npm -v)"
 
-# 2. Root dependencies
-echo -e "${YELLOW}[2/4] Verifying root backend packages...${NC}"
-if [ ! -d "$ROOT_DIR/node_modules/express" ]; then
-    npm install --silent
-fi
-echo -e "${GREEN}[✓] Backend packages verified.${NC}"
+# 2. Compile TypeScript
+echo -e "${YELLOW}[2/4] Compiling TypeScript Engine pipeline...${NC}"
+./node_modules/.bin/tsc -p tsconfig.build.json
+echo -e "${GREEN}[✓] TypeScript compilation complete.${NC}"
 
-# 3. Frontend dependencies
-echo -e "\n${YELLOW}[3/4] Verifying React frontend dependencies...${NC}"
-if [ ! -d "$ROOT_DIR/frontend/node_modules" ]; then
-    (cd "$ROOT_DIR/frontend" && npm install --silent)
-fi
-echo -e "${GREEN}[✓] Frontend dependencies verified.${NC}"
+# 3. Seed database & Ingest sample logs through Circular Queue
+echo -e "${YELLOW}[3/4] Ingesting sample logs via E1-E4 Circular Queue pipeline...${NC}"
+node -e "require('./dist/database/ingest').runIngestionPipeline()"
+echo -e "${GREEN}[✓] Ingestion complete.${NC}"
 
-# 4. Database schema, seed data & sample log ingestion
-echo -e "\n${YELLOW}[4/4] Initializing database schema & ingesting wireless sample logs...${NC}"
-node "$ROOT_DIR/backend/database/seed.js"
-node "$ROOT_DIR/backend/database/ingest-samples.js"
-echo -e "${GREEN}[✓] Database models initialized and sample logs ingested.${NC}"
+# 4. Next.js Production Build
+echo -e "${YELLOW}[4/4] Building Next.js production bundle...${NC}"
+NODE_PATH="./node_modules" node node_modules/next/dist/bin/next build
+echo -e "${GREEN}[✓] Next.js build complete.${NC}"
 
 echo -e "\n${BOLD}${GREEN}================================================================${NC}"
 echo -e "${BOLD}${GREEN}        NetSentinel setup is complete and ready to run!        ${NC}"
