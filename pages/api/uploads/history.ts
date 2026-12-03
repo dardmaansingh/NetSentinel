@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { db } from '@/database/db';
 import { getSessionUser } from '@/lib/auth';
-import { e4ManagementEngine } from '@/engines/e4_storage';
+import { e4ManagementEngine } from '@engines/e4_storage';
 
 // GET /api/uploads/history — returns logged-in user's historic uploads or one upload detail
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

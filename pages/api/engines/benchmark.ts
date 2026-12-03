@@ -4,7 +4,7 @@
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { runSequentialBaseline, runMultithreadedWorkerPool, ALLOWED_WORKER_COUNTS } from '@/engines/e2_worker';
+import { runSequentialBaseline, runMultithreadedWorkerPool, ALLOWED_WORKER_COUNTS } from '@engines/e2_worker';
 import { NetworkLogRecord, WorkerBenchmarkRun } from '@/types';
 
 // Generate realistic fault + security workload records for benchmarking

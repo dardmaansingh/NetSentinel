@@ -1,9 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { db } from '@/database/db';
-import { TrafficCollectionEngine } from '@/engines/e1_capture';
-import { LogProcessingEngine } from '@/engines/e2_worker';
-import { RuleEngine } from '@/engines/e3_detection';
-import { LogAlertManagementEngine } from '@/engines/e4_storage';
+import { TrafficCollectionEngine } from '@engines/e1_capture';
+import { LogProcessingEngine } from '@engines/e2_worker';
+import { RuleEngine } from '@engines/e3_detection';
+import { LogAlertManagementEngine } from '@engines/e4_storage';
 import { RawPacket } from '@/types';
 
 const SCENARIOS: Record<string, { title: string; count: number; logType: string }> = {

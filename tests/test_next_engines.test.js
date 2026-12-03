@@ -1,8 +1,11 @@
 /**
  * ==============================================================================
  * Comprehensive 4-Engine & Auth/Upload Verification Test Suite
- * Tests E1 (e1_capture), E2 (e2_worker), E3 (e3_detection), E4 (e4_storage),
- * Sequential vs Worker-Thread Pool (1, 2, 4, 8, 16), and File Validation.
+ * Engines located in separate folders:
+ *   engines/e1_capture/    (Capture & Clean - no threads)
+ *   engines/e2_worker/     (Worker model - circular queue, 7 handlers, locks, window summaries)
+ *   engines/e3_detection/  (Rule-based detection - 4 summary rules + 20 explainable rules)
+ *   engines/e4_storage/    (Storage & Management - 3NF DB, queries/filtering, dashboard feed)
  * ==============================================================================
  */
 
@@ -13,7 +16,7 @@ const path = require('path');
 process.env.NODE_PATH = path.resolve(__dirname, '../node_modules');
 require('module').Module._initPaths();
 
-test('E1 (e1_capture): BPF Filter, Clean Parsing, Deduplication & Upload Validation', async (t) => {
+test('E1 (engines/e1_capture): BPF Filter, Clean Parsing, Deduplication & Upload Validation', async (t) => {
   const {
     TrafficCollectionEngine,
     validateAndParseUploadedFile,
@@ -63,24 +66,20 @@ test('E1 (e1_capture): BPF Filter, Clean Parsing, Deduplication & Upload Validat
   });
 
   await t.test('4. Rejects irrelevant files (PNG picture, binary, non-event CSV)', () => {
-    // Fake PNG file
     const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
     const imgRes = validateAndParseUploadedFile('photo.png', pngMagic);
     assert.strictEqual(imgRes.valid, false);
     assert.strictEqual(imgRes.error, INVALID_HISTORICAL_EVENTS_MSG);
 
-    // Picture renamed to .csv
     const fakeCsvRes = validateAndParseUploadedFile('disguised.csv', pngMagic);
     assert.strictEqual(fakeCsvRes.valid, false);
     assert.strictEqual(fakeCsvRes.error, INVALID_HISTORICAL_EVENTS_MSG);
 
-    // Unrelated grocery CSV
     const unrelatedCsv = Buffer.from('Item,Quantity,Price\nApples,5,2.50\nMilk,2,4.00\n');
     const unrelatedRes = validateAndParseUploadedFile('groceries.csv', unrelatedCsv);
     assert.strictEqual(unrelatedRes.valid, false);
     assert.strictEqual(unrelatedRes.error, INVALID_HISTORICAL_EVENTS_MSG);
 
-    // Valid historical events CSV
     const validCsv = Buffer.from(
       'Timestamp,Source_IP,Destination_IP,Source_Port,Destination_Port,Protocol,Bytes_Transferred,Log_Type\n' +
       '2026-12-03 09:00:00,10.0.0.5,8.8.8.8,51200,53,UDP,120,DNS_ACTIVITY\n'
@@ -91,7 +90,7 @@ test('E1 (e1_capture): BPF Filter, Clean Parsing, Deduplication & Upload Validat
   });
 });
 
-test('E2 (e2_worker): Bounded Queue, 7 Modular Handlers, Window Summaries & Worker Threads', async (t) => {
+test('E2 (engines/e2_worker): Bounded Queue, 7 Modular Handlers, Window Summaries & Worker Threads', async (t) => {
   const {
     CircularQueue,
     LogProcessingEngine,
@@ -112,14 +111,14 @@ test('E2 (e2_worker): Bounded Queue, 7 Modular Handlers, Window Summaries & Work
   });
 
   await t.test('2. Modular log handlers classify all 7 fault & security categories', () => {
-    const sampleBase = { id: 'L1', log_id: 'L1', event_time: '2026-12-03T10:00:00.000Z', timestamp_utc: '2026-12-03T10:00:00.000Z', source_ip: '10.1.1.10', destination_ip: '10.1.1.1', destination_port: 443, simulated: true };
-    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'LINK_DOWN' }, 1)[0].category, 'link_failure');
-    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'CRC_ERROR' }, 1)[0].category, 'interface_crc_error');
-    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'PACKET_DROP' }, 1)[0].category, 'packet_drop');
-    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'INTERFACE_FLAPPING' }, 1)[0].category, 'interface_flapping');
-    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'BGP_DOWN' }, 1)[0].category, 'routing_failure');
-    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'CPU_HIGH' }, 1)[0].category, 'cpu_memory_alert');
-    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'PORT_SCAN_SIMULATION' }, 1)[0].category, 'security_event');
+    const base = { id: 'L1', log_id: 'L1', event_time: '2026-12-03T10:00:00.000Z', timestamp_utc: '2026-12-03T10:00:00.000Z', source_ip: '10.1.1.10', destination_ip: '10.1.1.1', destination_port: 443, simulated: true };
+    assert.strictEqual(runModularHandlers({ ...base, log_type: 'LINK_DOWN' }, 1)[0].category, 'link_failure');
+    assert.strictEqual(runModularHandlers({ ...base, log_type: 'CRC_ERROR' }, 1)[0].category, 'interface_crc_error');
+    assert.strictEqual(runModularHandlers({ ...base, log_type: 'PACKET_DROP' }, 1)[0].category, 'packet_drop');
+    assert.strictEqual(runModularHandlers({ ...base, log_type: 'INTERFACE_FLAPPING' }, 1)[0].category, 'interface_flapping');
+    assert.strictEqual(runModularHandlers({ ...base, log_type: 'BGP_DOWN' }, 1)[0].category, 'routing_failure');
+    assert.strictEqual(runModularHandlers({ ...base, log_type: 'CPU_HIGH' }, 1)[0].category, 'cpu_memory_alert');
+    assert.strictEqual(runModularHandlers({ ...base, log_type: 'PORT_SCAN_SIMULATION' }, 1)[0].category, 'security_event');
   });
 
   await t.test('3. Sequential baseline vs OS worker_threads pool (1, 2, 4, 8, 16) with duplicate fault removal', async () => {
@@ -128,7 +127,7 @@ test('E2 (e2_worker): Bounded Queue, 7 Modular Handlers, Window Summaries & Work
       logs.push({
         id: `SEQ-${i}`,
         log_id: `SEQ-${i}`,
-        event_time: '2026-12-03T10:00:00.000Z', // Same minute bucket tests deduping
+        event_time: '2026-12-03T10:00:00.000Z',
         timestamp_utc: '2026-12-03T10:00:00.000Z',
         source_ip: `10.0.0.${(i % 5) + 1}`,
         destination_ip: '8.8.8.8',
@@ -171,37 +170,66 @@ test('E2 (e2_worker): Bounded Queue, 7 Modular Handlers, Window Summaries & Work
   });
 });
 
-test('E3 (e3_detection): Summary Batch Detection & Streaming Sliding Window', async (t) => {
-  const { RuleEngine } = require('../dist/engines/e3_detection');
+test('E3 (engines/e3_detection): 4 Summary Rules + 20 Explainable Stream Rules', async (t) => {
+  const { RuleEngine, TWENTY_EXPLAINABLE_RULES } = require('../dist/engines/e3_detection');
   const e3 = new RuleEngine();
 
-  await t.test('1. Raises Port Scan & Excessive Failed Connection alerts from E2 summary batch', async () => {
+  await t.test('1. Evaluates finalized summary rules: >15 ports (CRITICAL), >100 conns (HIGH), >10 failed (HIGH), >5MB (MEDIUM)', async () => {
     const alerts = await e3.detectFromSummaries([
       {
-        summary_id: 'SUM-1',
+        summary_id: 'SUM-FINAL-1',
         source_ip: '10.0.0.5',
         window_start: '2026-12-03T10:00:00.000Z',
         window_end: '2026-12-03T10:05:00.000Z',
         window_seconds: 300,
-        connections: 45,
-        distinct_ports: 22,
+        connections: 312,
+        distinct_ports: 40,
         ports_list: [],
-        bytes: 12000,
+        bytes: 6 * 1024 * 1024, // > 5MB
         failed_connections: 18,
         dns_queries: 2,
         fault_counts: {},
-        formatted_summary: '10.0.0.5: 22 distinct ports, 45 connections, 18 failed, 5 min window',
+        formatted_summary: '10.0.0.5: 40 distinct ports, 312 connections, 18 failed, 5 min window',
       },
     ]);
-    assert.ok(alerts.some(a => a.alert_type === 'PORT_SCAN'));
-    assert.ok(alerts.some(a => a.alert_type === 'AUTH_BRUTE_FORCE'));
+
+    const portScan = alerts.find(a => a.alert_type === 'PORT_SCAN');
+    const dosFlood = alerts.find(a => a.alert_type === 'DOS_FLOOD');
+    const brute = alerts.find(a => a.alert_type === 'BRUTE_FORCE');
+    const exfil = alerts.find(a => a.alert_type === 'DATA_EXFILTRATION');
+
+    assert.ok(portScan && portScan.severity === 'critical');
+    assert.ok(dosFlood && dosFlood.severity === 'high');
+    assert.ok(brute && brute.severity === 'high');
+    assert.ok(exfil && exfil.severity === 'medium');
+  });
+
+  await t.test('2. Defines and evaluates all 20 explainable suspicious activity rules on stream events', async () => {
+    assert.strictEqual(TWENTY_EXPLAINABLE_RULES.length, 20);
+    const raised = [];
+    const detector = new RuleEngine();
+    detector.setAlertHandler(a => raised.push(a));
+
+    await detector.processLog({
+      id: 'EVT-C2',
+      log_id: 'EVT-C2',
+      event_time: new Date().toISOString(),
+      timestamp_utc: new Date().toISOString(),
+      source_ip: '10.9.9.9',
+      destination_ip: '198.51.100.77',
+      destination_port: 4444,
+      protocol: 'TCP',
+      simulated: true,
+    });
+
+    assert.ok(raised.some(a => a.alert_type === 'C2_BACKDOOR_PORT' && a.severity === 'critical'));
   });
 });
 
-test('E4 (e4_storage) & Auth: DBMS Tables, Salted Hash, Sessions & Summary Storage', async (t) => {
-  const { db, DatabaseManager } = require('../dist/database/db');
+test('E4 (engines/e4_storage) & Auth: DBMS Tables, Protocol Filtering, Sessions & Summaries', async (t) => {
+  const { db, DatabaseManager } = require('../dist/src/database/db');
   const { LogAlertManagementEngine } = require('../dist/engines/e4_storage');
-  const { signSessionToken, verifySessionToken } = require('../dist/lib/auth');
+  const { signSessionToken, verifySessionToken } = require('../dist/src/lib/auth');
   await db.initialize();
   const e4 = new LogAlertManagementEngine();
 
@@ -212,11 +240,10 @@ test('E4 (e4_storage) & Auth: DBMS Tables, Salted Hash, Sessions & Summary Stora
 
     const token = signSessionToken({ id: 'USR-TEST', username: 'alice', role: 'analyst' });
     const decoded = verifySessionToken(token);
-    assert.ok(decoded);
-    assert.strictEqual(decoded.username, 'alice');
+    assert.ok(decoded && decoded.username === 'alice');
   });
 
-  await t.test('2. Stores WindowSummaries and retrieves them via E4 query', async () => {
+  await t.test('2. Stores WindowSummaries and supports protocol/IP log filtering & dashboard feed', async () => {
     const sumId = `SUM-TEST-${Date.now()}`;
     await e4.storeSummaries([
       {
@@ -235,8 +262,13 @@ test('E4 (e4_storage) & Auth: DBMS Tables, Salted Hash, Sessions & Summary Stora
         formatted_summary: '10.88.88.1: 19 distinct ports, 55 connections, 4 failed, 5 min window',
       },
     ]);
-    const fetched = e4.getWindowSummaries(20, '10.88.88.1');
-    assert.ok(fetched.some(s => s.summary_id === sumId));
+    assert.ok(e4.getWindowSummaries(20, '10.88.88.1').some(s => s.summary_id === sumId));
+
+    const udpLogs = e4.searchLogs({ protocol: 'UDP', page_size: 5 });
+    assert.ok(udpLogs.items.every(i => i.protocol === 'UDP'));
+
+    const overview = e4.getOverviewMetrics();
+    assert.ok(typeof overview.total_events === 'number');
   });
 
   await t.test('3. Atomic transaction commit & rollback', () => {

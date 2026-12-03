@@ -6,8 +6,8 @@
 
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { db } from '@/database/db';
-import { RuleEngine } from '@/engines/e3_detection';
-import { e4ManagementEngine } from '@/engines/e4_storage';
+import { RuleEngine } from '@engines/e3_detection';
+import { e4ManagementEngine } from '@engines/e4_storage';
 import { WindowSummary } from '@/types';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

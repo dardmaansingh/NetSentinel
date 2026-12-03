@@ -24,6 +24,7 @@ const EVENT_TYPE_COLORS: Record<string, string> = {
 export default function EventExplorer() {
   const [page, setPage] = useState(1)
   const [eventType, setEventType] = useState('all')
+  const [protocol, setProtocol] = useState('all')
   const [sourceIp, setSourceIp] = useState('')
   const [apId, setApId] = useState('')
   const [selected, setSelected] = useState<NetworkEvent | null>(null)
@@ -32,13 +33,14 @@ export default function EventExplorer() {
   const buildPath = () => {
     const p = new URLSearchParams({ page: String(page), page_size: '50' })
     if (eventType !== 'all') p.set('event_type', eventType)
+    if (protocol !== 'all')  p.set('protocol', protocol)
     if (sourceIp)            p.set('source_ip', sourceIp)
     if (apId)                p.set('ap_id', apId)
     return `/api/events?${p}`
   }
 
   const { data, loading, refetch } = useApi<PaginatedResponse<NetworkEvent>>(
-    buildPath(), { deps: [page, eventType, sourceIp, apId] }
+    buildPath(), { deps: [page, eventType, protocol, sourceIp, apId] }
   )
 
   const totalPages = data ? Math.ceil(data.total / 50) : 1
@@ -86,10 +88,22 @@ export default function EventExplorer() {
             ))}
           </select>
 
-          {(sourceIp || apId || eventType !== 'all') && (
+          <select
+            className="select w-auto text-xs py-1 px-2 shadow-sm"
+            value={protocol}
+            onChange={e => { setProtocol(e.target.value); setPage(1) }}
+          >
+            {['all', 'TCP', 'UDP', 'ICMP'].map(pr => (
+              <option key={pr} value={pr}>
+                {pr === 'all' ? 'All Protocols' : pr}
+              </option>
+            ))}
+          </select>
+
+          {(sourceIp || apId || eventType !== 'all' || protocol !== 'all') && (
             <button
               className="btn btn-ghost text-xs py-1 px-2 text-gray-500 hover:text-gray-900"
-              onClick={() => { setSourceIp(''); setApId(''); setEventType('all'); setPage(1) }}
+              onClick={() => { setSourceIp(''); setApId(''); setEventType('all'); setProtocol('all'); setPage(1) }}
             >
               <X size={12} className="mr-1" />
               Clear

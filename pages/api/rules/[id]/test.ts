@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { db } from '@/database/db';
-import { RuleEngine } from '@/engines/e3_detection';
+import { RuleEngine } from '@engines/e3_detection';
 
 // POST /api/rules/[id]/test — tests rule firing using synthetic WindowSummary
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

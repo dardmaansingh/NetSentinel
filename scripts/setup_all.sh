@@ -36,7 +36,7 @@ echo -e "${GREEN}[✓] TypeScript compilation complete.${NC}"
 
 # 3. Seed database & Ingest sample logs through Circular Queue
 echo -e "${YELLOW}[3/4] Ingesting sample logs via E1-E4 Circular Queue pipeline...${NC}"
-node -e "require('./dist/database/ingest').runIngestionPipeline()"
+node -e "require('./dist/src/database/ingest').runIngestionPipeline()"
 echo -e "${GREEN}[✓] Ingestion complete.${NC}"
 
 # 4. Next.js Production Build

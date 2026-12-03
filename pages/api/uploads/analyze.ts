@@ -12,10 +12,10 @@ import {
   TrafficCollectionEngine,
   validateAndParseUploadedFile,
   INVALID_HISTORICAL_EVENTS_MSG,
-} from '@/engines/e1_capture';
-import { LogProcessingEngine } from '@/engines/e2_worker';
-import { RuleEngine } from '@/engines/e3_detection';
-import { e4ManagementEngine } from '@/engines/e4_storage';
+} from '@engines/e1_capture';
+import { LogProcessingEngine } from '@engines/e2_worker';
+import { RuleEngine } from '@engines/e3_detection';
+import { e4ManagementEngine } from '@engines/e4_storage';
 import { Alert, FaultRecord } from '@/types';
 
 export const config = {

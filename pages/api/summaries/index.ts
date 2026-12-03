@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { db } from '@/database/db';
-import { e4ManagementEngine } from '@/engines/e4_storage';
+import { e4ManagementEngine } from '@engines/e4_storage';
 
 // GET /api/summaries — returns E2 per-source-IP window summaries saved by E4
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
