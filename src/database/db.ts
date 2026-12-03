@@ -62,7 +62,13 @@ export class DatabaseManager {
   }
 
   static verifyPassword(password: string, storedHash: string): boolean {
-    if (!storedHash || !storedHash.includes('$')) return false;
+    if (!storedHash) return false;
+    // Legacy unsalted SHA-256 fallback for pre-existing seeded accounts (e.g. admin/admin)
+    if (!storedHash.includes('$') && storedHash.length === 64) {
+      const legacySha = crypto.createHash('sha256').update(password).digest('hex');
+      return legacySha === storedHash;
+    }
+    if (!storedHash.includes('$')) return false;
     const parts = storedHash.split('$');
     if (parts.length < 4) return false;
     const salt = parts[2];
@@ -264,6 +270,103 @@ export class DatabaseManager {
       );
     `);
 
+    // 9. WINDOW_SUMMARIES Table (E2 time-window summaries per source IP)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS window_summaries (
+        summary_id TEXT PRIMARY KEY,
+        source_ip TEXT NOT NULL,
+        window_start TEXT NOT NULL,
+        window_end TEXT NOT NULL,
+        window_seconds INTEGER DEFAULT 300,
+        connections INTEGER DEFAULT 0,
+        distinct_ports INTEGER DEFAULT 0,
+        ports_json TEXT,
+        bytes INTEGER DEFAULT 0,
+        failed_connections INTEGER DEFAULT 0,
+        dns_queries INTEGER DEFAULT 0,
+        fault_counts_json TEXT,
+        formatted_summary TEXT,
+        upload_id TEXT,
+        created_at TEXT
+      );
+    `);
+
+    // 10. FAULT_RECORDS Table (E2 modular log handler outputs, deduped by fingerprint)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS fault_records (
+        fault_id TEXT PRIMARY KEY,
+        event_id TEXT,
+        timestamp TEXT NOT NULL,
+        category TEXT NOT NULL,
+        source_ip TEXT,
+        severity TEXT,
+        summary TEXT,
+        worker_id INTEGER DEFAULT 0,
+        fingerprint TEXT UNIQUE,
+        upload_id TEXT,
+        created_at TEXT
+      );
+    `);
+
+    // 11. USER_UPLOADS Table (Historic CSV / Log uploads per user)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS user_uploads (
+        upload_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        file_size_bytes INTEGER DEFAULT 0,
+        total_rows INTEGER DEFAULT 0,
+        valid_events INTEGER DEFAULT 0,
+        duplicates_removed INTEGER DEFAULT 0,
+        summaries_count INTEGER DEFAULT 0,
+        alerts_count INTEGER DEFAULT 0,
+        processing_ms INTEGER DEFAULT 0,
+        summaries_json TEXT,
+        created_at TEXT
+      );
+    `);
+
+    // 12. USER_UPLOAD_EVENTS Table (Clean events extracted from user CSV upload)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS user_upload_events (
+        event_id TEXT PRIMARY KEY,
+        upload_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        event_time TEXT NOT NULL,
+        src_ip TEXT,
+        dst_ip TEXT,
+        src_port INTEGER,
+        dst_port INTEGER,
+        protocol TEXT,
+        bytes INTEGER DEFAULT 0,
+        conn_state TEXT,
+        log_type TEXT,
+        summary_line TEXT,
+        created_at TEXT
+      );
+    `);
+
+    // 13. USER_UPLOAD_ALERTS Table (Suspicious activity alerts from user CSV upload)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS user_upload_alerts (
+        alert_id TEXT PRIMARY KEY,
+        upload_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        rule_id TEXT,
+        rule_name TEXT,
+        alert_type TEXT,
+        severity TEXT,
+        source_ip TEXT,
+        title TEXT,
+        description TEXT,
+        event_count INTEGER DEFAULT 1,
+        evidence_json TEXT,
+        recommended_steps TEXT,
+        alert_time TEXT,
+        created_at TEXT
+      );
+    `);
+
     // ── B+ Tree Indexes for High Performance Querying ─────────────────────────
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_logs_event_time ON network_logs(event_time);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_logs_source_ip ON network_logs(source_ip);`);
@@ -272,6 +375,10 @@ export class DatabaseManager {
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts(severity);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_assets_ap_id ON network_assets(ap_id);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_summaries_ip ON window_summaries(source_ip, window_end);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_faults_category ON fault_records(category, timestamp);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_uploads_user ON user_uploads(user_id, created_at);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_upload_alerts_upload ON user_upload_alerts(upload_id, user_id);`);
   }
 
   /**

@@ -1,34 +1,38 @@
 /**
  * ==============================================================================
- * Engine E4: Log & Alert Management Engine (TypeScript)
- * Mini Project 2026: Wireless Network Traffic Monitoring System
+ * Engine E4: Log, Summary & Alert Storage Engine (DBMS Layer)
+ * Folder: src/engines/e4_storage/
  * ==============================================================================
- * Subject Mapping: DBMS (Database Management Systems)
- * Faculty Requirements:
- * - 3NF tables, B+ tree indexes (event_time, source_ip, severity)
- * - Parameterised SQL queries preventing injection attacks
- * - Database transactions (BEGIN, COMMIT, ROLLBACK)
- * - Salted password hash verification
- * - Alert lifecycle state machine: GENERATED -> STORED -> VIEWED -> CLOSED
- * - Structured SOC and traffic auditing reports into REPORT table
+ * NOTE: E4 is the DBMS persistence & query layer (NOT the frontend UI).
+ * - Stores raw clean logs, E2 window summaries, deduped fault records & alerts
+ * - Uses parameterized SQL + B+ Tree indexes + ACID transactions
+ * - Manages alert lifecycle: STORED -> VIEWED -> CLOSED
+ * - Persists user historic CSV uploads & their suspicious activity detections
  * ==============================================================================
  */
 
-import { db } from '../database/db';
-import { Alert, NetworkLogRecord, PaginatedResponse, Report } from '../types';
+import { db } from '../../database/db';
+import {
+  Alert,
+  CleanTrafficEvent,
+  FaultRecord,
+  NetworkLogRecord,
+  PaginatedResponse,
+  Report,
+  UserUploadRecord,
+  WindowSummary,
+} from '../../types';
 
 export class LogAlertManagementEngine {
-  public readonly name = 'E4: Log & Alert Management Engine';
+  public readonly name = 'E4: Log, Summary & Alert Management Engine';
   public readonly subject = 'DBMS';
 
   public logsStoredCount: number = 0;
+  public summariesStoredCount: number = 0;
+  public faultsStoredCount: number = 0;
   public alertsStoredCount: number = 0;
 
-  constructor() {}
-
-  /**
-   * 1. Store processed network log into database with parameterized query.
-   */
+  // Save processed log record using parameterized SQL
   async storeLog(log: NetworkLogRecord): Promise<void> {
     if (!log) return;
     const now = new Date().toISOString();
@@ -57,31 +61,75 @@ export class LogAlertManagementEngine {
           log.ap_id, log.ap_location, log.ssid, log.bssid, log.client_mac,
           log.source_mac, log.destination_mac, log.rssi_dbm, log.wifi_band,
           log.wifi_channel, log.frame_type, log.frame_subtype,
-          log.to_ds || 0, log.from_ds || 0, log.simulated ? 1 : 0, metaStr, now
+          log.to_ds || 0, log.from_ds || 0, log.simulated ? 1 : 0, metaStr, now,
         ]
       );
 
       this.logsStoredCount++;
 
-      // Update data source heartbeat
       try {
-        db.execute(`
-          UPDATE data_sources
-          SET events_total = events_total + 1,
-              events_last_minute = events_last_minute + 1,
-              last_event_at = ?
-          WHERE id IN ('SRC-SYSLOG', 'SRC-SAMPLES')
-        `, [now]);
+        db.execute(
+          `UPDATE data_sources
+           SET events_total = events_total + 1,
+               events_last_minute = events_last_minute + 1,
+               last_event_at = ?
+           WHERE id IN ('SRC-SYSLOG', 'SRC-SAMPLES')`,
+          [now]
+        );
       } catch (_) {}
     } catch (err: unknown) {
       console.error('[E4 Store Log Error]', err instanceof Error ? err.message : String(err));
     }
   }
 
-  /**
-   * 2. Store threat alert into database.
-   * State Machine Lifecycle: GENERATED -> STORED.
-   */
+  // Save E2 window summary batch atomically
+  async storeSummaries(summaries: WindowSummary[]): Promise<void> {
+    if (!summaries || summaries.length === 0) return;
+    const now = new Date().toISOString();
+
+    db.transaction(() => {
+      for (const s of summaries) {
+        db.execute(
+          `INSERT OR REPLACE INTO window_summaries (
+            summary_id, source_ip, window_start, window_end, window_seconds,
+            connections, distinct_ports, ports_json, bytes, failed_connections,
+            dns_queries, fault_counts_json, formatted_summary, upload_id, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            s.summary_id, s.source_ip, s.window_start, s.window_end, s.window_seconds,
+            s.connections, s.distinct_ports, JSON.stringify(s.ports_list || []),
+            s.bytes, s.failed_connections, s.dns_queries, JSON.stringify(s.fault_counts || {}),
+            s.formatted_summary, s.upload_id || null, now,
+          ]
+        );
+        this.summariesStoredCount++;
+      }
+    });
+  }
+
+  // Save non-duplicate fault records detected by E2 modular handlers
+  async storeFaults(faults: FaultRecord[], uploadId?: string | null): Promise<void> {
+    if (!faults || faults.length === 0) return;
+    const now = new Date().toISOString();
+
+    db.transaction(() => {
+      for (const f of faults) {
+        db.execute(
+          `INSERT OR IGNORE INTO fault_records (
+            fault_id, event_id, timestamp, category, source_ip,
+            severity, summary, worker_id, fingerprint, upload_id, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            f.fault_id, f.event_id, f.timestamp, f.category, f.source_ip,
+            f.severity, f.summary, f.worker_id, f.fingerprint, uploadId || null, now,
+          ]
+        );
+        this.faultsStoredCount++;
+      }
+    });
+  }
+
+  // Save threat alert (STORED state)
   async storeAlert(alert: Alert): Promise<void> {
     if (!alert) return;
     const now = new Date().toISOString();
@@ -96,29 +144,111 @@ export class LogAlertManagementEngine {
           first_seen, last_seen, alert_type, title, severity, confidence,
           source_ip, destination_ip, ap_id, description, status, event_count,
           assigned_to, evidence, recommended_steps, simulated, created_at, updated_at
-        ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        )`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           alert.alert_id, alert.id || alert.alert_id, alert.rule_id, alert.rule_name,
           alert.log_id, alert.viewed_by, alert.alert_time, alert.first_seen, alert.last_seen,
           alert.alert_type, alert.title, alert.severity, alert.confidence || 'high',
           alert.source_ip, alert.destination_ip, alert.ap_id, alert.description,
           alert.status || 'new', alert.event_count || 1, alert.assigned_to,
-          evidenceStr, alert.recommended_steps, alert.simulated ? 1 : 0, now, now
+          evidenceStr, alert.recommended_steps, alert.simulated ? 1 : 0, now, now,
         ]
       );
-
       this.alertsStoredCount++;
     } catch (err: unknown) {
       console.error('[E4 Store Alert Error]', err instanceof Error ? err.message : String(err));
     }
   }
 
-  /**
-   * 3. Update Alert State Lifecycle.
-   * Transitions: STORED -> VIEWED (acknowledged/investigating) -> CLOSED (resolved)
-   */
+  // Save a user's historic upload + its extracted events & alerts in a single transaction
+  async storeUserUploadAnalysis(params: {
+    upload_id: string;
+    user_id: string;
+    filename: string;
+    file_size_bytes: number;
+    total_rows: number;
+    clean_events: CleanTrafficEvent[];
+    duplicates_removed: number;
+    summaries: WindowSummary[];
+    alerts: Alert[];
+    processing_ms: number;
+  }): Promise<UserUploadRecord> {
+    const now = new Date().toISOString();
+
+    db.transaction(() => {
+      db.execute(
+        `INSERT INTO user_uploads (
+          upload_id, user_id, filename, file_size_bytes, total_rows,
+          valid_events, duplicates_removed, summaries_count, alerts_count,
+          processing_ms, summaries_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          params.upload_id,
+          params.user_id,
+          params.filename,
+          params.file_size_bytes,
+          params.total_rows,
+          params.clean_events.length,
+          params.duplicates_removed,
+          params.summaries.length,
+          params.alerts.length,
+          params.processing_ms,
+          JSON.stringify(params.summaries),
+          now,
+        ]
+      );
+
+      // Persist clean events (cap DB rows per upload at 2000 so UI remains instant & lag-free)
+      const eventsToStore = params.clean_events.slice(0, 2000);
+      for (const ev of eventsToStore) {
+        db.execute(
+          `INSERT OR REPLACE INTO user_upload_events (
+            event_id, upload_id, user_id, event_time, src_ip, dst_ip,
+            src_port, dst_port, protocol, bytes, conn_state, log_type, summary_line, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            ev.event_id, params.upload_id, params.user_id, ev.time,
+            ev.src_ip, ev.dst_ip, ev.src_port, ev.dst_port,
+            ev.protocol, ev.bytes, ev.conn_state, ev.log_type, ev.summary_line, now,
+          ]
+        );
+      }
+
+      for (const al of params.alerts) {
+        db.execute(
+          `INSERT OR REPLACE INTO user_upload_alerts (
+            alert_id, upload_id, user_id, rule_id, rule_name, alert_type,
+            severity, source_ip, title, description, event_count,
+            evidence_json, recommended_steps, alert_time, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            al.alert_id, params.upload_id, params.user_id, al.rule_id, al.rule_name,
+            al.alert_type, al.severity, al.source_ip, al.title, al.description || '',
+            al.event_count || 1, JSON.stringify(al.evidence || {}),
+            al.recommended_steps || '', al.alert_time, now,
+          ]
+        );
+      }
+    });
+
+    db.saveImmediate();
+
+    return {
+      upload_id: params.upload_id,
+      user_id: params.user_id,
+      filename: params.filename,
+      file_size_bytes: params.file_size_bytes,
+      total_rows: params.total_rows,
+      valid_events: params.clean_events.length,
+      duplicates_removed: params.duplicates_removed,
+      summaries_count: params.summaries.length,
+      alerts_count: params.alerts.length,
+      processing_ms: params.processing_ms,
+      created_at: now,
+    };
+  }
+
+  // Update alert lifecycle status: STORED -> VIEWED -> CLOSED
   async updateAlertStatus(
     alertId: string,
     updates: { status?: string; assigned_to?: string; note?: string; author?: string }
@@ -158,9 +288,33 @@ export class LogAlertManagementEngine {
     return this.getAlertById(id);
   }
 
-  /**
-   * Search / Filter Logs with B+ Tree Indexing & Pagination.
-   */
+  // Query E2 window summaries stored in DB
+  getWindowSummaries(limit: number = 50, sourceIp?: string): WindowSummary[] {
+    const where = sourceIp ? 'WHERE source_ip LIKE ?' : '';
+    const params: (string | number)[] = sourceIp ? [`%${sourceIp}%`, limit] : [limit];
+    const rows = db.query<any>(
+      `SELECT * FROM window_summaries ${where} ORDER BY window_end DESC LIMIT ?`,
+      params
+    );
+    return rows.map(r => ({
+      summary_id: r.summary_id,
+      source_ip: r.source_ip,
+      window_start: r.window_start,
+      window_end: r.window_end,
+      window_seconds: r.window_seconds,
+      connections: r.connections,
+      distinct_ports: r.distinct_ports,
+      ports_list: r.ports_json ? JSON.parse(r.ports_json) : [],
+      bytes: r.bytes,
+      failed_connections: r.failed_connections,
+      dns_queries: r.dns_queries,
+      fault_counts: r.fault_counts_json ? JSON.parse(r.fault_counts_json) : {},
+      formatted_summary: r.formatted_summary,
+      upload_id: r.upload_id,
+    }));
+  }
+
+  // Query logs with B+ tree index filtering & pagination
   searchLogs(filters: {
     page?: number | string;
     page_size?: number | string;
@@ -213,7 +367,6 @@ export class LogAlertManagementEngine {
     const nlWhereSQL = nlWhere.length > 0 ? `WHERE ${nlWhere.join(' AND ')}` : '';
     const neWhereSQL = neWhere.length > 0 ? `WHERE ${neWhere.join(' AND ')}` : '';
 
-    // Count using B+ Tree index
     let total = 0;
     try {
       const countRow = db.queryOne<{ total: number }>(
@@ -230,7 +383,6 @@ export class LogAlertManagementEngine {
       total = countRow ? countRow.total : 0;
     }
 
-    // UNION query
     let rows: Record<string, unknown>[] = [];
     try {
       rows = db.query<Record<string, unknown>>(
@@ -259,14 +411,9 @@ export class LogAlertManagementEngine {
       }
       if (!meta && (r.bssid || r.rssi_dbm != null || r.frame_type)) {
         meta = {
-          bssid: r.bssid,
-          rssi_dbm: r.rssi_dbm,
-          wifi_band: r.wifi_band,
-          wifi_channel: r.wifi_channel,
-          frame_type: r.frame_type,
-          ap_id: r.ap_id,
-          ssid: r.ssid,
-          client_mac: r.client_mac,
+          bssid: r.bssid, rssi_dbm: r.rssi_dbm, wifi_band: r.wifi_band,
+          wifi_channel: r.wifi_channel, frame_type: r.frame_type,
+          ap_id: r.ap_id, ssid: r.ssid, client_mac: r.client_mac,
         };
       }
 
@@ -312,9 +459,7 @@ export class LogAlertManagementEngine {
     return { total, page, page_size: pageSize, items };
   }
 
-  /**
-   * Search / Filter Alerts with Pagination.
-   */
+  // Search / Filter Alerts with Pagination
   searchAlerts(filters: {
     page?: number | string;
     page_size?: number | string;
@@ -396,9 +541,6 @@ export class LogAlertManagementEngine {
     return { total, page, page_size: pageSize, items };
   }
 
-  /**
-   * Fetch single alert with audit notes.
-   */
   getAlertById(alertId: string): Alert | null {
     const row = db.queryOne<Record<string, unknown>>('SELECT * FROM alerts WHERE alert_id = ? OR id = ?', [alertId, alertId]);
     if (!row) return null;
@@ -444,9 +586,6 @@ export class LogAlertManagementEngine {
     };
   }
 
-  /**
-   * Generates structured SOC and traffic audit report into 3NF reports table.
-   */
   generateReport(reportType: string = 'DAILY_TRAFFIC_SUMMARY', generatedBy: string = 'USR-001'): Report {
     const now = new Date();
     const periodStart = new Date(now.getTime() - 86400000).toISOString();
@@ -454,6 +593,7 @@ export class LogAlertManagementEngine {
 
     const totalLogs = db.queryOne<{ c: number }>('SELECT count(*) as c FROM network_logs');
     const totalAlerts = db.queryOne<{ c: number }>('SELECT count(*) as c FROM alerts');
+    const totalSummaries = db.queryOne<{ c: number }>('SELECT count(*) as c FROM window_summaries');
     const bySeverity = db.query<{ severity: string; count: number }>('SELECT severity, count(*) as count FROM alerts GROUP BY severity');
     const topTalkers = db.query(`
       SELECT source_ip, count(*) as packet_count, sum(bytes_transferred) as total_bytes, ap_id
@@ -468,6 +608,7 @@ export class LogAlertManagementEngine {
       period_start: periodStart,
       period_end: periodEnd,
       total_logs_analyzed: totalLogs ? totalLogs.c : 0,
+      total_window_summaries: totalSummaries ? totalSummaries.c : 0,
       total_threat_alerts: totalAlerts ? totalAlerts.c : 0,
       severity_distribution: bySeverity.reduce((acc, row) => ({ ...acc, [row.severity]: row.count }), {}),
       top_transmitting_hosts: topTalkers,
@@ -493,6 +634,59 @@ export class LogAlertManagementEngine {
     );
 
     return report;
+  }
+
+  // Fetch historic uploads & details scoped to one user_id
+  getUserUploads(userId: string): UserUploadRecord[] {
+    return db.query<UserUploadRecord>(
+      `SELECT upload_id, user_id, filename, file_size_bytes, total_rows,
+              valid_events, duplicates_removed, summaries_count, alerts_count,
+              processing_ms, created_at
+       FROM user_uploads
+       WHERE user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 30`,
+      [userId]
+    );
+  }
+
+  getUserUploadDetail(uploadId: string, userId: string) {
+    const upload = db.queryOne<any>(
+      'SELECT * FROM user_uploads WHERE upload_id = ? AND user_id = ?',
+      [uploadId, userId]
+    );
+    if (!upload) return null;
+
+    const alerts = db.query<any>(
+      'SELECT * FROM user_upload_alerts WHERE upload_id = ? AND user_id = ? ORDER BY event_count DESC',
+      [uploadId, userId]
+    ).map(a => ({
+      ...a,
+      evidence: a.evidence_json ? JSON.parse(a.evidence_json) : null,
+    }));
+
+    const events = db.query<any>(
+      'SELECT * FROM user_upload_events WHERE upload_id = ? AND user_id = ? ORDER BY event_time DESC LIMIT 100',
+      [uploadId, userId]
+    );
+
+    return {
+      upload: {
+        upload_id: upload.upload_id,
+        filename: upload.filename,
+        file_size_bytes: upload.file_size_bytes,
+        total_rows: upload.total_rows,
+        valid_events: upload.valid_events,
+        duplicates_removed: upload.duplicates_removed,
+        summaries_count: upload.summaries_count,
+        alerts_count: upload.alerts_count,
+        processing_ms: upload.processing_ms,
+        created_at: upload.created_at,
+      },
+      summaries: upload.summaries_json ? JSON.parse(upload.summaries_json) : [],
+      alerts,
+      events,
+    };
   }
 }
 

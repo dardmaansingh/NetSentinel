@@ -261,5 +261,102 @@ export interface RawPacket {
   Source_Aggregate_Value?: string;
   Access_Type?: string;
   Wireless_Metadata_Provenance?: string;
+  Connection_State?: string;
+  conn_state?: string;
   [key: string]: unknown;
 }
+
+// E1 clean structured event output (one clean event per valid non-duplicate connection)
+export interface CleanTrafficEvent {
+  event_id: string;
+  time: string;
+  src_ip: string;
+  dst_ip: string;
+  src_port: number;
+  dst_port: number;
+  protocol: string;
+  bytes: number;
+  packets: number;
+  conn_state: string;
+  dns_query?: string | null;
+  log_type: string;
+  summary_line: string; // e.g. "10.0.0.5 -> 8.8.8.8, port 53, UDP, 120 bytes"
+  syslog_message: string;
+  raw_packet: RawPacket;
+}
+
+// E2 modular fault/log handler categories
+export type FaultCategory =
+  | 'link_failure'
+  | 'interface_crc_error'
+  | 'packet_drop'
+  | 'interface_flapping'
+  | 'routing_failure'
+  | 'cpu_memory_alert'
+  | 'security_event';
+
+export interface FaultRecord {
+  fault_id: string;
+  event_id: string;
+  timestamp: string;
+  category: FaultCategory;
+  source_ip: string;
+  severity: Severity;
+  summary: string;
+  worker_id: number;
+  fingerprint: string; // Used to avoid duplicate fault records during aggregation
+}
+
+// E2 timer-closed window summary per source IP
+export interface WindowSummary {
+  summary_id: string;
+  source_ip: string;
+  window_start: string;
+  window_end: string;
+  window_seconds: number;
+  connections: number;
+  distinct_ports: number;
+  ports_list: number[];
+  bytes: number;
+  failed_connections: number;
+  dns_queries: number;
+  fault_counts: Partial<Record<FaultCategory, number>>;
+  sample_ap_id?: string | null;
+  sample_ssid?: string | null;
+  formatted_summary: string; // e.g. "10.0.0.5: 40 distinct ports, 312 connections, 18 failed, 5 min window"
+  upload_id?: string | null;
+}
+
+export interface WorkerBenchmarkRun {
+  mode: 'sequential' | 'multithreaded';
+  workers: number;
+  records_processed: number;
+  faults_detected: number;
+  duplicates_skipped: number;
+  duration_ms: number;
+  events_per_sec: number;
+}
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  email?: string | null;
+  full_name?: string | null;
+  role: string;
+  created_at?: string;
+}
+
+export interface UserUploadRecord {
+  upload_id: string;
+  user_id: string;
+  filename: string;
+  file_size_bytes: number;
+  total_rows: number;
+  valid_events: number;
+  duplicates_removed: number;
+  summaries_count: number;
+  alerts_count: number;
+  processing_ms: number;
+  created_at: string;
+}
+
