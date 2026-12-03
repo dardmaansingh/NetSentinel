@@ -6,7 +6,7 @@
 
 import path from 'path';
 import { Worker } from 'worker_threads';
-import { FaultRecord, NetworkLogRecord, WorkerBenchmarkRun } from '../../types';
+import { FaultRecord, NetworkLogRecord, WorkerBenchmarkRun } from '../../src/types';
 
 export const ALLOWED_WORKER_COUNTS = [1, 2, 4, 8, 16] as const;
 
@@ -45,7 +45,7 @@ export async function runMultithreadedWorkerPool(
     };
   }
 
-  const workerScriptPath = path.resolve(process.cwd(), 'src/engines/e2_worker/worker-thread.js');
+  const workerScriptPath = path.resolve(process.cwd(), 'engines/e2_worker/worker-thread.js');
 
   // Split logs into bounded chunks for the producer-consumer task queue
   const chunkSize = Math.max(1, Math.ceil(logs.length / (numWorkers * 2)));

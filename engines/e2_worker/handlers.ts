@@ -4,7 +4,7 @@
  * while preserving timestamps & event IDs for traceability.
  */
 
-import { FaultCategory, FaultRecord, NetworkLogRecord, Severity } from '../../types';
+import { FaultCategory, FaultRecord, NetworkLogRecord, Severity } from '../../src/types';
 
 export type LogHandlerFn = (log: NetworkLogRecord, workerId: number) => FaultRecord | null;
 

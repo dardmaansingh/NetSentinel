@@ -3,7 +3,7 @@
  * Parses raw packets or CSV/Zeek historical logs into clean structured events.
  */
 
-import { CleanTrafficEvent, RawPacket } from '../../types';
+import { CleanTrafficEvent, RawPacket } from '../../src/types';
 import { isValidIpAddress } from './deduplicator';
 
 export interface DecodedHeaders {

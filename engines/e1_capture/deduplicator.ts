@@ -3,7 +3,7 @@
  * Validates structured fields and suppresses duplicate records early.
  */
 
-import { CleanTrafficEvent } from '../../types';
+import { CleanTrafficEvent } from '../../src/types';
 
 const IPV4_REGEX = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const IPV6_REGEX = /^[0-9a-fA-F:]{2,39}$/;

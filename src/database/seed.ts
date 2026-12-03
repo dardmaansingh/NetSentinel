@@ -8,6 +8,7 @@
  */
 
 import { db, DatabaseManager } from './db';
+import { TWENTY_EXPLAINABLE_RULES } from '../../engines/e3_detection/stream-rules';
 
 export const RULES = [
   {
@@ -211,8 +212,23 @@ export async function seedInitialData(): Promise<void> {
   await db.initialize();
   const now = new Date().toISOString();
 
-  // 1. Seed Rules
-  for (const r of RULES) {
+  // 1. Seed 20 Explainable E3 Rules + Legacy Profiles
+  const combinedRules = [
+    ...TWENTY_EXPLAINABLE_RULES.map(r => ({
+      rule_id: r.rule_id,
+      rule_name: r.rule_name,
+      rule_type: 'explainable',
+      threshold_value: r.threshold_value,
+      window_seconds: 60,
+      severity: r.severity,
+      category: r.category,
+      description: r.explanation,
+      cooldown_seconds: 120,
+      is_active: 1,
+    })),
+    ...RULES,
+  ];
+  for (const r of combinedRules) {
     const existing = db.queryOne('SELECT id FROM detection_rules WHERE id = ? OR rule_id = ?', [r.rule_id, r.rule_id]);
     if (!existing) {
       db.execute(

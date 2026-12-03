@@ -3,7 +3,7 @@
  * Single-threaded reference baseline used to measure speedup vs 1, 2, 4, 8, 16 worker threads.
  */
 
-import { FaultRecord, NetworkLogRecord, WorkerBenchmarkRun } from '../../types';
+import { FaultRecord, NetworkLogRecord, WorkerBenchmarkRun } from '../../src/types';
 import { runModularHandlers } from './handlers';
 
 export function runSequentialBaseline(logs: NetworkLogRecord[]): {

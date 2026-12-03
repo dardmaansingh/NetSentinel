@@ -12,7 +12,7 @@
  * ==============================================================================
  */
 
-import { CleanTrafficEvent, RawPacket } from '../../types';
+import { CleanTrafficEvent, RawPacket } from '../../src/types';
 import { BpfFilter, matchesBpfFilter } from './bpf-filter';
 import { DecodedHeaders, decodePacketHeaders, formatToSyslog, parseCSV, parsePacketToCleanEvent, validateAndParseUploadedFile, INVALID_HISTORICAL_EVENTS_MSG } from './parser';
 import { RecordDeduplicator } from './deduplicator';

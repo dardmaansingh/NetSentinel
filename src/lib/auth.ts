@@ -5,7 +5,7 @@
 
 import crypto from 'crypto';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { UserAccount } from '@/types';
+import { UserAccount } from '../types';
 
 const COOKIE_NAME = 'netsentinel_session';
 const SESSION_SECRET = process.env.SESSION_SECRET || 'netsentinel-academic-soc-secret-2026';

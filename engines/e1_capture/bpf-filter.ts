@@ -3,7 +3,7 @@
  * Drops unwanted packets early before deeper parsing or queueing.
  */
 
-import { RawPacket } from '../../types';
+import { RawPacket } from '../../src/types';
 
 export interface BpfFilter {
   protocol?: string;

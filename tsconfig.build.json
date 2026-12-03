@@ -8,12 +8,16 @@
     "strict": false,
     "esModuleInterop": true,
     "resolveJsonModule": true,
+    "rootDir": ".",
     "outDir": "dist",
     "noEmit": false,
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["src/*"]
-    }
+    "baseUrl": "."
   },
-  "include": ["src/**/*.ts"]
+  "include": [
+    "engines/**/*.ts",
+    "src/database/**/*.ts",
+    "src/lib/auth.ts",
+    "src/lib/circular-queue.ts",
+    "src/types/**/*.ts"
+  ]
 }

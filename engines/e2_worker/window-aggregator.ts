@@ -6,7 +6,7 @@
  */
 
 import { Mutex } from './circular-queue';
-import { FaultCategory, FaultRecord, NetworkLogRecord, WindowSummary } from '../../types';
+import { FaultCategory, FaultRecord, NetworkLogRecord, WindowSummary } from '../../src/types';
 
 interface IpCounters {
   connections: number;

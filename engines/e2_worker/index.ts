@@ -17,7 +17,7 @@ import { runModularHandlers } from './handlers';
 import { WindowAggregator } from './window-aggregator';
 import { runSequentialBaseline } from './sequential-baseline';
 import { ALLOWED_WORKER_COUNTS, normalizeWorkerCount, runMultithreadedWorkerPool } from './worker-pool';
-import { FaultRecord, NetworkLogRecord, RawPacket, WindowSummary } from '../../types';
+import { FaultRecord, NetworkLogRecord, RawPacket, WindowSummary } from '../../src/types';
 
 export { CircularQueue, runModularHandlers, runSequentialBaseline, runMultithreadedWorkerPool, normalizeWorkerCount, ALLOWED_WORKER_COUNTS, WindowAggregator };
 
