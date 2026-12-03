@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev -p 8000",
     "build": "tsc -p tsconfig.build.json && next build",
+    "prestart": "command -v fuser >/dev/null 2>&1 && fuser -k 8000/tcp >/dev/null 2>&1 && sleep 0.5 || true",
     "start": "next start -p 8000",
     "seed": "tsc -p tsconfig.build.json && node -e \"require('./dist/database/seed').seedInitialData()\"",
     "ingest": "tsc -p tsconfig.build.json && node -e \"require('./dist/database/ingest').runIngestionPipeline()\"",
