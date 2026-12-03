@@ -41,6 +41,7 @@ node_modules/
 
 # Runtime PID files
 *.pid
+.netsentinel_*.pid
 .netsentinel*
 
 # Build artifacts

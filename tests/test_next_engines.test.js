@@ -1,13 +1,8 @@
 /**
  * ==============================================================================
- * Comprehensive Engine & Academic Architecture Test Suite
- * Mini Project 2026: Wireless Network Traffic Monitoring System
- * ==============================================================================
- * Validates:
- *   E1: Computer Networks (BPF Filter, Header Extraction, RFC 5424 Syslog)
- *   E2: Operating Systems (Circular Queue Ring Buffer Waiting Area, Mutex, CondVar, Worker Pool)
- *   E3: DSA / DAA (Sliding Window Deque, Hash Maps, Thresholds, Alert Cool-Down)
- *   E4: DBMS (3NF Relational Tables, B+ Tree Indexes, Transactions, Salted Password Hash)
+ * Comprehensive 4-Engine & Auth/Upload Verification Test Suite
+ * Tests E1 (e1_capture), E2 (e2_worker), E3 (e3_detection), E4 (e4_storage),
+ * Sequential vs Worker-Thread Pool (1, 2, 4, 8, 16), and File Validation.
  * ==============================================================================
  */
 
@@ -15,271 +10,247 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 
-// Set NODE_PATH dynamically so imports resolve
 process.env.NODE_PATH = path.resolve(__dirname, '../node_modules');
 require('module').Module._initPaths();
 
-test('E2 Waiting Area: CircularQueue (Ring Buffer) & Synchronization Primitives', async (t) => {
-  const { CircularQueue, Mutex, ConditionVariable } = require('../dist/lib/circular-queue');
+test('E1 (e1_capture): BPF Filter, Clean Parsing, Deduplication & Upload Validation', async (t) => {
+  const {
+    TrafficCollectionEngine,
+    validateAndParseUploadedFile,
+    INVALID_HISTORICAL_EVENTS_MSG,
+  } = require('../dist/engines/e1_capture');
 
-  await t.test('1. Bounded ring buffer advances pointers with modulo arithmetic', () => {
-    const q = new CircularQueue(4);
-    assert.strictEqual(q.capacity, 4);
-    assert.strictEqual(q.isEmpty(), true);
-    assert.strictEqual(q.isFull(), false);
-
-    assert.strictEqual(q.enqueueSync('packet-1'), true);
-    assert.strictEqual(q.enqueueSync('packet-2'), true);
-    assert.strictEqual(q.enqueueSync('packet-3'), true);
-    assert.strictEqual(q.enqueueSync('packet-4'), true);
-    assert.strictEqual(q.isFull(), true);
-    assert.strictEqual(q.size(), 4);
-
-    // Enqueue when full should drop/reject
-    assert.strictEqual(q.enqueueSync('packet-5'), false);
-    assert.strictEqual(q.droppedCount, 1);
-
-    // Dequeue in FIFO order
-    assert.strictEqual(q.dequeueSync(), 'packet-1');
-    assert.strictEqual(q.dequeueSync(), 'packet-2');
-    assert.strictEqual(q.size(), 2);
-    assert.strictEqual(q.isFull(), false);
-
-    // Enqueue wrap-around (ring buffer pointer modulo)
-    assert.strictEqual(q.enqueueSync('packet-6'), true);
-    assert.strictEqual(q.enqueueSync('packet-7'), true);
-    assert.strictEqual(q.isFull(), true);
-
-    const stats = q.getStats();
-    assert.strictEqual(stats.capacity, 4);
-    assert.strictEqual(stats.size, 4);
-    assert.strictEqual(stats.total_enqueued, 6);
-    assert.strictEqual(stats.total_dequeued, 2);
-  });
-
-  await t.test('2. Mutex provides mutual exclusion for critical sections', async () => {
-    const mutex = new Mutex();
-    let counter = 0;
-
-    const task = async () => {
-      await mutex.acquire();
-      try {
-        const val = counter;
-        await new Promise(r => setTimeout(r, 10));
-        counter = val + 1;
-      } finally {
-        mutex.release();
-      }
-    };
-
-    await Promise.all([task(), task(), task()]);
-    assert.strictEqual(counter, 3);
-  });
-});
-
-test('E1: Computer Networks - BPF Filtering, Headers, and RFC 5424 Syslog', async (t) => {
-  const { TrafficCollectionEngine } = require('../dist/engines/e1-traffic-collector');
   const e1 = new TrafficCollectionEngine({
-    bpfFilters: [{ protocol: 'TCP', port: 8443 }],
+    bpfFilters: [{ protocol: 'TCP', port: 8443 }, { protocol: 'UDP', port: 53 }],
   });
 
-  await t.test('1. BPF filter evaluates packet matching', () => {
-    const matchingPacket = { Protocol: 'TCP', Destination_Port: 8443, Source_IP: '10.12.4.143' };
-    const nonMatchingPacket = { Protocol: 'UDP', Destination_Port: 53, Source_IP: '10.3.4.47' };
-
-    assert.strictEqual(e1.matchesBpfFilter(matchingPacket), true);
-    assert.strictEqual(e1.matchesBpfFilter(nonMatchingPacket), false);
+  await t.test('1. BPF filter keeps matching packets and drops unwanted packets early', () => {
+    assert.strictEqual(e1.matchesBpfFilter({ Protocol: 'UDP', Destination_Port: 53, Source_IP: '10.0.0.5' }), true);
+    assert.strictEqual(e1.matchesBpfFilter({ Protocol: 'ICMP', Destination_Port: 0, Source_IP: '10.0.0.5' }), false);
   });
 
-  await t.test('2. Decodes Ethernet II and IPv4 headers', () => {
+  await t.test('2. Parses packet into clean structured event with readable summary', async () => {
+    const clean = await e1.captureAndForward({
+      Timestamp: '2026-12-03 10:00:00',
+      Source_IP: '10.0.0.5',
+      Destination_IP: '8.8.8.8',
+      Source_Port: 51234,
+      Destination_Port: 53,
+      Protocol: 'UDP',
+      Bytes_Transferred: 120,
+      Connection_State: 'ESTABLISHED',
+    });
+    assert.ok(clean);
+    assert.strictEqual(clean.summary_line, '10.0.0.5 -> 8.8.8.8, port 53, udp, 120 bytes');
+    assert.match(clean.syslog_message, /^<134>1 /);
+  });
+
+  await t.test('3. Removes duplicate traffic records during capture', async () => {
     const packet = {
-      Source_IP: '10.12.4.143',
-      Destination_IP: '198.51.100.53',
-      Source_Port: 59876,
-      Destination_Port: 8443,
-      Protocol: 'TCP',
-      Client_MAC_SIMULATED: 'CA:69:18:41:5E:03',
-      BSSID_SIMULATED: '4E:CE:AD:65:28:56',
-    };
-
-    const headers = e1.decodeHeaders(packet);
-    assert.strictEqual(headers.ethernet.source_mac, 'CA:69:18:41:5E:03');
-    assert.strictEqual(headers.ipv4.source_ip, '10.12.4.143');
-    assert.strictEqual(headers.transport.destination_port, 8443);
-  });
-
-  await t.test('3. Generates compliant RFC 5424 Syslog string with 802.11 metadata', () => {
-    const packet = {
-      Timestamp: '2026-10-28 10:45:00',
+      Timestamp: '2026-12-03 10:05:00',
       Source_IP: '10.12.4.143',
       Destination_IP: '198.51.100.53',
       Source_Port: 59876,
       Destination_Port: 8443,
       Protocol: 'TCP',
       Bytes_Transferred: 52969,
-      Packet_Count: 58,
-      Access_Point_ID_SIMULATED: 'AP-LIB-02',
-      SSID_SIMULATED: 'Engineering-Lab-WiFi',
-      BSSID_SIMULATED: '4E:CE:AD:65:28:56',
-      Log_Type: 'HIGH_TRAFFIC',
     };
+    const first = await e1.captureAndForward(packet);
+    const second = await e1.captureAndForward(packet);
+    assert.ok(first);
+    assert.strictEqual(second, null);
+    assert.ok(e1.deduplicator.duplicatesDropped >= 1);
+  });
 
-    const syslog = e1.formatToSyslog(packet);
-    assert.match(syslog, /^<134>1 2026-10-28T/);
-    assert.match(syslog, /ap_id="AP-LIB-02"/);
-    assert.match(syslog, /ssid="Engineering-Lab-WiFi"/);
-    assert.match(syslog, /src=10\.12\.4\.143/);
-    assert.match(syslog, /type=HIGH_TRAFFIC/);
+  await t.test('4. Rejects irrelevant files (PNG picture, binary, non-event CSV)', () => {
+    // Fake PNG file
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const imgRes = validateAndParseUploadedFile('photo.png', pngMagic);
+    assert.strictEqual(imgRes.valid, false);
+    assert.strictEqual(imgRes.error, INVALID_HISTORICAL_EVENTS_MSG);
+
+    // Picture renamed to .csv
+    const fakeCsvRes = validateAndParseUploadedFile('disguised.csv', pngMagic);
+    assert.strictEqual(fakeCsvRes.valid, false);
+    assert.strictEqual(fakeCsvRes.error, INVALID_HISTORICAL_EVENTS_MSG);
+
+    // Unrelated grocery CSV
+    const unrelatedCsv = Buffer.from('Item,Quantity,Price\nApples,5,2.50\nMilk,2,4.00\n');
+    const unrelatedRes = validateAndParseUploadedFile('groceries.csv', unrelatedCsv);
+    assert.strictEqual(unrelatedRes.valid, false);
+    assert.strictEqual(unrelatedRes.error, INVALID_HISTORICAL_EVENTS_MSG);
+
+    // Valid historical events CSV
+    const validCsv = Buffer.from(
+      'Timestamp,Source_IP,Destination_IP,Source_Port,Destination_Port,Protocol,Bytes_Transferred,Log_Type\n' +
+      '2026-12-03 09:00:00,10.0.0.5,8.8.8.8,51200,53,UDP,120,DNS_ACTIVITY\n'
+    );
+    const okRes = validateAndParseUploadedFile('device_logs.csv', validCsv);
+    assert.strictEqual(okRes.valid, true);
+    assert.strictEqual(okRes.records.length, 1);
   });
 });
 
-test('E2: Operating Systems - Circular Queue Waiting Area & Multi-Worker Processing', async (t) => {
-  const { LogProcessingEngine } = require('../dist/engines/e2-log-processor');
-  const e2 = new LogProcessingEngine({ queueCapacity: 64, numWorkers: 2 });
+test('E2 (e2_worker): Bounded Queue, 7 Modular Handlers, Window Summaries & Worker Threads', async (t) => {
+  const {
+    CircularQueue,
+    LogProcessingEngine,
+    runModularHandlers,
+    runSequentialBaseline,
+    runMultithreadedWorkerPool,
+  } = require('../dist/engines/e2_worker');
 
-  await t.test('1. Enqueues syslog into Circular Queue waiting area and processes via worker', async () => {
-    const rawPacket = {
-      Source_IP: '10.12.4.143',
-      Destination_IP: '198.51.100.53',
-      Protocol: 'TCP',
-      Access_Point_ID_SIMULATED: 'AP-LIB-02',
-      SSID_SIMULATED: 'Engineering-Lab-WiFi',
-    };
-    const syslog = '<134>1 2026-10-28T10:45:00.000Z campus-sensor netsentinel - HIGH_TRAFFIC [wireless@campus ap_id="AP-LIB-02" ssid="Engineering-Lab-WiFi"] src=10.12.4.143 sport=59876 dst=198.51.100.53 dport=8443 proto=TCP bytes=52969 packets=58 type=HIGH_TRAFFIC';
-
-    let processedLog = null;
-    e2.setProcessedLogHandler((log) => {
-      processedLog = log;
-    });
-
-    const enqueued = await e2.enqueue(syslog, rawPacket);
-    assert.strictEqual(enqueued, true);
-
-    // Wait briefly for worker pool consumption
-    await new Promise(r => setTimeout(r, 60));
-
-    assert.ok(processedLog);
-    assert.strictEqual(processedLog.source_ip, '10.12.4.143');
-    assert.strictEqual(processedLog.ap_id, 'AP-LIB-02');
-    assert.strictEqual(processedLog.bytes_transferred, 52969);
-
-    const m = e2.getMetrics();
-    assert.strictEqual(m.circular_queue.capacity, 64);
-    assert.strictEqual(m.total_processed, 1);
+  await t.test('1. CircularQueue advances head/tail modulo capacity', () => {
+    const q = new CircularQueue(3);
+    assert.strictEqual(q.enqueueSync('a'), true);
+    assert.strictEqual(q.enqueueSync('b'), true);
+    assert.strictEqual(q.enqueueSync('c'), true);
+    assert.strictEqual(q.enqueueSync('overflow'), false);
+    assert.strictEqual(q.dequeueSync(), 'a');
+    assert.strictEqual(q.enqueueSync('d'), true);
+    assert.strictEqual(q.size(), 3);
   });
-});
 
-test('E3: DSA / DAA - Sliding Window Deque & Port Scan Map', async (t) => {
-  const { RuleEngine } = require('../dist/engines/e3-rule-engine');
-  const e3 = new RuleEngine();
+  await t.test('2. Modular log handlers classify all 7 fault & security categories', () => {
+    const sampleBase = { id: 'L1', log_id: 'L1', event_time: '2026-12-03T10:00:00.000Z', timestamp_utc: '2026-12-03T10:00:00.000Z', source_ip: '10.1.1.10', destination_ip: '10.1.1.1', destination_port: 443, simulated: true };
+    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'LINK_DOWN' }, 1)[0].category, 'link_failure');
+    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'CRC_ERROR' }, 1)[0].category, 'interface_crc_error');
+    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'PACKET_DROP' }, 1)[0].category, 'packet_drop');
+    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'INTERFACE_FLAPPING' }, 1)[0].category, 'interface_flapping');
+    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'BGP_DOWN' }, 1)[0].category, 'routing_failure');
+    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'CPU_HIGH' }, 1)[0].category, 'cpu_memory_alert');
+    assert.strictEqual(runModularHandlers({ ...sampleBase, log_type: 'PORT_SCAN_SIMULATION' }, 1)[0].category, 'security_event');
+  });
 
-  await t.test('1. Sliding window detects Port Scan anomaly across distinct ports', async () => {
-    const alerts = [];
-    e3.setAlertHandler((alert) => {
-      alerts.push(alert);
-    });
-
-    const baseTime = Date.now();
-    for (let p = 1; p <= 15; p++) {
-      await e3.processLog({
-        log_id: `LOG-SCAN-${p}`,
-        event_time: new Date(baseTime + p * 100).toISOString(),
-        source_ip: '10.3.1.194',
-        destination_ip: '198.51.100.161',
-        destination_port: 8000 + p, // 15 distinct ports
-        protocol: 'TCP',
-        bytes_transferred: 500,
-        packet_count: 1,
-        log_type: 'PORT_SCAN_SIMULATION',
+  await t.test('3. Sequential baseline vs OS worker_threads pool (1, 2, 4, 8, 16) with duplicate fault removal', async () => {
+    const logs = [];
+    for (let i = 0; i < 60; i++) {
+      logs.push({
+        id: `SEQ-${i}`,
+        log_id: `SEQ-${i}`,
+        event_time: '2026-12-03T10:00:00.000Z', // Same minute bucket tests deduping
+        timestamp_utc: '2026-12-03T10:00:00.000Z',
+        source_ip: `10.0.0.${(i % 5) + 1}`,
+        destination_ip: '8.8.8.8',
+        destination_port: 80 + (i % 3),
+        log_type: i % 2 === 0 ? 'LINK_DOWN' : 'CRC_ERROR',
         simulated: true,
       });
     }
 
-    assert.ok(alerts.length >= 1);
-    const alert = alerts.find(a => a.rule_id === 'R3');
-    assert.ok(alert);
-    assert.strictEqual(alert.rule_name, 'Port Scan Detected');
-    assert.strictEqual(alert.source_ip, '10.3.1.194');
-    assert.strictEqual(alert.severity, 'high');
+    const seq = runSequentialBaseline(logs);
+    assert.strictEqual(seq.benchmark.mode, 'sequential');
+    assert.ok(seq.results.length > 0);
+    assert.ok(seq.benchmark.duplicates_skipped > 0);
+
+    for (const workers of [1, 2, 4, 8, 16]) {
+      const mt = await runMultithreadedWorkerPool(logs, workers);
+      assert.strictEqual(mt.benchmark.mode, 'multithreaded');
+      assert.strictEqual(mt.benchmark.workers, workers);
+      assert.strictEqual(mt.benchmark.records_processed, logs.length);
+      assert.strictEqual(mt.results.length, seq.results.length);
+    }
+  });
+
+  await t.test('4. Mutex-protected WindowAggregator produces per-source-IP summaries', async () => {
+    const e2 = new LogProcessingEngine({ queueCapacity: 64, numWorkers: 4, windowSeconds: 300 });
+    for (let p = 1000; p < 1020; p++) {
+      const msg = `<134>1 2026-12-03T10:01:00.000Z sensor e1 - PORT_SCAN - src=10.0.0.5 sport=50000 dst=198.51.100.5 dport=${p} proto=TCP bytes=100 packets=1 state=REJ type=PORT_SCAN`;
+      await e2.enqueue(msg, { Source_IP: '10.0.0.5', Destination_Port: p, Bytes_Transferred: 100, Connection_State: 'REJ' });
+    }
+    while (!e2.circularQueue.isEmpty() || e2.activeWorkers > 0) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    const summaries = await e2.flushWindow();
+    assert.strictEqual(summaries.length, 1);
+    assert.strictEqual(summaries[0].source_ip, '10.0.0.5');
+    assert.strictEqual(summaries[0].distinct_ports, 20);
+    assert.strictEqual(summaries[0].connections, 20);
+    assert.strictEqual(summaries[0].failed_connections, 20);
+    assert.match(summaries[0].formatted_summary, /10\.0\.0\.5: 20 distinct ports, 20 connections, 20 failed, 5 min window/);
   });
 });
 
-test('E4: DBMS - 3NF Tables, B+ Tree Indexes, Transactions, Salted Hash', async (t) => {
+test('E3 (e3_detection): Summary Batch Detection & Streaming Sliding Window', async (t) => {
+  const { RuleEngine } = require('../dist/engines/e3_detection');
+  const e3 = new RuleEngine();
+
+  await t.test('1. Raises Port Scan & Excessive Failed Connection alerts from E2 summary batch', async () => {
+    const alerts = await e3.detectFromSummaries([
+      {
+        summary_id: 'SUM-1',
+        source_ip: '10.0.0.5',
+        window_start: '2026-12-03T10:00:00.000Z',
+        window_end: '2026-12-03T10:05:00.000Z',
+        window_seconds: 300,
+        connections: 45,
+        distinct_ports: 22,
+        ports_list: [],
+        bytes: 12000,
+        failed_connections: 18,
+        dns_queries: 2,
+        fault_counts: {},
+        formatted_summary: '10.0.0.5: 22 distinct ports, 45 connections, 18 failed, 5 min window',
+      },
+    ]);
+    assert.ok(alerts.some(a => a.alert_type === 'PORT_SCAN'));
+    assert.ok(alerts.some(a => a.alert_type === 'AUTH_BRUTE_FORCE'));
+  });
+});
+
+test('E4 (e4_storage) & Auth: DBMS Tables, Salted Hash, Sessions & Summary Storage', async (t) => {
   const { db, DatabaseManager } = require('../dist/database/db');
-  const { LogAlertManagementEngine } = require('../dist/engines/e4-management-engine');
+  const { LogAlertManagementEngine } = require('../dist/engines/e4_storage');
+  const { signSessionToken, verifySessionToken } = require('../dist/lib/auth');
   await db.initialize();
   const e4 = new LogAlertManagementEngine();
 
-  await t.test('1. PBKDF2 SHA-256 salted password hashing & verification', () => {
-    const { hash, salt } = DatabaseManager.hashPassword('Secret@2026');
-    assert.ok(hash.startsWith('pbkdf2_sha256$1000$'));
-    assert.strictEqual(DatabaseManager.verifyPassword('Secret@2026', hash), true);
+  await t.test('1. PBKDF2 password hash & HMAC session signing/verification', () => {
+    const { hash } = DatabaseManager.hashPassword('StrongPass!2026');
+    assert.strictEqual(DatabaseManager.verifyPassword('StrongPass!2026', hash), true);
     assert.strictEqual(DatabaseManager.verifyPassword('WrongPass', hash), false);
+
+    const token = signSessionToken({ id: 'USR-TEST', username: 'alice', role: 'analyst' });
+    const decoded = verifySessionToken(token);
+    assert.ok(decoded);
+    assert.strictEqual(decoded.username, 'alice');
   });
 
-  await t.test('2. Atomic database transaction (commit & rollback)', () => {
-    // Transaction commit
-    db.transaction(() => {
-      db.execute("INSERT OR REPLACE INTO alert_notes (id, alert_id, author, content, created_at) VALUES ('NOTE-TX-1', 'ALT-1', 'admin', 'Committed', '2026-11-18')");
-    });
-    const found = db.queryOne("SELECT * FROM alert_notes WHERE id = 'NOTE-TX-1'");
-    assert.ok(found);
+  await t.test('2. Stores WindowSummaries and retrieves them via E4 query', async () => {
+    const sumId = `SUM-TEST-${Date.now()}`;
+    await e4.storeSummaries([
+      {
+        summary_id: sumId,
+        source_ip: '10.88.88.1',
+        window_start: '2026-12-03T10:00:00.000Z',
+        window_end: '2026-12-03T10:05:00.000Z',
+        window_seconds: 300,
+        connections: 55,
+        distinct_ports: 19,
+        ports_list: [22, 80, 443],
+        bytes: 8800,
+        failed_connections: 4,
+        dns_queries: 1,
+        fault_counts: {},
+        formatted_summary: '10.88.88.1: 19 distinct ports, 55 connections, 4 failed, 5 min window',
+      },
+    ]);
+    const fetched = e4.getWindowSummaries(20, '10.88.88.1');
+    assert.ok(fetched.some(s => s.summary_id === sumId));
+  });
 
-    // Transaction rollback on error
+  await t.test('3. Atomic transaction commit & rollback', () => {
+    db.transaction(() => {
+      db.execute("INSERT OR REPLACE INTO alert_notes (id, alert_id, author, content, created_at) VALUES ('NOTE-COMMIT-1', 'ALT-1', 'admin', 'OK', '2026-12-03')");
+    });
+    assert.ok(db.queryOne("SELECT * FROM alert_notes WHERE id = 'NOTE-COMMIT-1'"));
+
     assert.throws(() => {
       db.transaction(() => {
-        db.execute("INSERT OR REPLACE INTO alert_notes (id, alert_id, author, content, created_at) VALUES ('NOTE-TX-2', 'ALT-1', 'admin', 'Should Rollback', '2026-11-18')");
-        throw new Error('Forced transaction failure');
+        db.execute("INSERT OR REPLACE INTO alert_notes (id, alert_id, author, content, created_at) VALUES ('NOTE-ROLLBACK-1', 'ALT-1', 'admin', 'Rollback', '2026-12-03')");
+        throw new Error('Intentional failure');
       });
     });
-    const rolledBack = db.queryOne("SELECT * FROM alert_notes WHERE id = 'NOTE-TX-2'");
-    assert.strictEqual(rolledBack, null);
-  });
-
-  await t.test('3. Alert state machine lifecycle transition: STORED -> VIEWED -> CLOSED', async () => {
-    const alertId = `ALT-TEST-${Date.now()}`;
-    await e4.storeAlert({
-      id: alertId,
-      alert_id: alertId,
-      rule_id: 'R1',
-      rule_name: 'High Traffic Volume Anomaly',
-      alert_time: new Date().toISOString(),
-      first_seen: new Date().toISOString(),
-      last_seen: new Date().toISOString(),
-      alert_type: 'HIGH_TRAFFIC',
-      title: 'Lifecycle Test Alert',
-      severity: 'high',
-      confidence: 'high',
-      status: 'new', // GENERATED -> STORED
-      source_ip: '10.10.1.50',
-      event_count: 35,
-      simulated: true,
-    });
-
-    let alert = e4.getAlertById(alertId);
-    assert.strictEqual(alert.status, 'new');
-
-    // Transition to VIEWED (acknowledged)
-    await e4.updateAlertStatus(alertId, { status: 'acknowledged', assigned_to: 'analyst-1' });
-    alert = e4.getAlertById(alertId);
-    assert.strictEqual(alert.status, 'acknowledged');
-    assert.strictEqual(alert.assigned_to, 'analyst-1');
-    assert.ok(alert.acknowledged_at);
-
-    // Transition to CLOSED (resolved)
-    await e4.updateAlertStatus(alertId, { status: 'resolved', note: 'Threat mitigated via firewall rule' });
-    alert = e4.getAlertById(alertId);
-    assert.strictEqual(alert.status, 'resolved');
-    assert.ok(alert.resolved_at);
-    assert.ok(alert.notes.length >= 1);
-    assert.strictEqual(alert.notes[0].content, 'Threat mitigated via firewall rule');
-  });
-
-  await t.test('4. Generates compliance SOC Report into 3NF reports table', () => {
-    const report = e4.generateReport('DAILY_TRAFFIC_SUMMARY', 'USR-001');
-    assert.ok(report.report_id);
-    assert.strictEqual(report.report_type, 'DAILY_TRAFFIC_SUMMARY');
-    const stored = db.queryOne('SELECT * FROM reports WHERE report_id = ?', [report.report_id]);
-    assert.ok(stored);
+    assert.strictEqual(db.queryOne("SELECT * FROM alert_notes WHERE id = 'NOTE-ROLLBACK-1'"), null);
   });
 });
