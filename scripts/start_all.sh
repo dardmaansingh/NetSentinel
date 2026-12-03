@@ -52,6 +52,7 @@ print_banner
 
 if [[ "$1" == "--daemon" || "$1" == "-d" || "$1" == "--background" ]]; then
     echo -e "${YELLOW}[*] Launching NetSentinel Next.js service in background...${NC}"
+    NODE_PATH="./node_modules" node node_modules/next/dist/bin/next start -p 8000 > "$ROOT_DIR/logs/next.log" 2>&1 &
     NODE_PATH="./node_modules" node node_modules/next/dist/bin/next start -p 8000 -H 127.0.0.1 > "$ROOT_DIR/logs/next.log" 2>&1 &
     PID=$!
     echo "$PID" > "$ROOT_DIR/.netsentinel.pid"
@@ -61,4 +62,5 @@ if [[ "$1" == "--daemon" || "$1" == "-d" || "$1" == "--background" ]]; then
 fi
 
 # Foreground mode
+NODE_PATH="./node_modules" exec node node_modules/next/dist/bin/next start -p 8000
 NODE_PATH="./node_modules" exec node node_modules/next/dist/bin/next start -p 8000 -H 127.0.0.1
