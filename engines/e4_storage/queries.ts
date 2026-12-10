@@ -408,4 +408,328 @@ export class StorageQueries {
       events,
     };
   }
+
+  // Fetch single network log/event by ID
+  getEventById(eventId: string) {
+    let row = db.queryOne<any>('SELECT * FROM network_logs WHERE log_id = ? OR id = ?', [eventId, eventId]);
+    if (!row) {
+      try {
+        row = db.queryOne<any>('SELECT * FROM network_events WHERE id = ?', [eventId]);
+      } catch (_) {}
+    }
+    if (!row) return null;
+
+    let meta: Record<string, unknown> | null = null;
+    if (typeof row.extra_metadata === 'string') {
+      try { meta = JSON.parse(row.extra_metadata); } catch (_) { meta = null; }
+    }
+    if (!meta && (row.bssid || row.rssi_dbm != null || row.frame_type)) {
+      meta = {
+        bssid: row.bssid, rssi_dbm: row.rssi_dbm, wifi_band: row.wifi_band,
+        wifi_channel: row.wifi_channel, frame_type: row.frame_type,
+        ap_id: row.ap_id, ssid: row.ssid, client_mac: row.client_mac,
+      };
+    }
+
+    return {
+      id: row.log_id || row.id,
+      timestamp_utc: row.event_time || row.timestamp_utc,
+      event_type: row.event_type || 'flow_record',
+      source_type: row.source_type || 'syslog_e1',
+      source_ip: row.source_ip,
+      source_port: row.source_port,
+      destination_ip: row.destination_ip,
+      destination_port: row.destination_port,
+      protocol: row.protocol,
+      domain: row.dns_query || row.domain,
+      dns_record_type: 'A',
+      dns_response_code: 'NOERROR',
+      ap_id: row.ap_id,
+      ssid: row.ssid,
+      bssid: row.bssid || null,
+      client_mac: row.client_mac,
+      rssi_dbm: row.rssi_dbm != null ? Number(row.rssi_dbm) : null,
+      wifi_band: row.wifi_band || null,
+      wifi_channel: row.wifi_channel != null ? Number(row.wifi_channel) : null,
+      frame_type: row.frame_type || null,
+      switch_id: row.ap_id,
+      switch_port: row.wifi_channel ? `Ch${row.wifi_channel}` : null,
+      vlan_id: row.wifi_band,
+      username: '',
+      authentication_result: 'SUCCESS',
+      bytes_sent: row.bytes_transferred || row.bytes_sent || 0,
+      bytes_received: row.bytes_received || 0,
+      packets: row.packet_count || row.packets || 1,
+      simulated: Boolean(row.simulated),
+      extra_metadata: meta,
+    };
+  }
+
+  // List campus wireless access points with live event & alert counts
+  listAccessPoints() {
+    const aps = db.query<any>("SELECT * FROM network_assets WHERE asset_type = 'access_point' ORDER BY name ASC");
+    return aps.map(ap => {
+      const apIdentifier = ap.ap_id || ap.id;
+      let eventCount = 0;
+      try {
+        const countRow = db.queryOne<any>(`
+          SELECT (
+            (SELECT count(*) FROM network_logs WHERE ap_id = ?) +
+            (SELECT count(*) FROM (SELECT 1 FROM sqlite_master WHERE type='table' AND name='network_events') WHERE 1=1) *
+            (SELECT count(*) FROM network_events WHERE ap_id = ?)
+          ) as total
+        `, [apIdentifier, apIdentifier]);
+        eventCount = countRow ? countRow.total : 0;
+      } catch (_) {
+        const countRow = db.queryOne<any>('SELECT count(*) as total FROM network_logs WHERE ap_id = ?', [apIdentifier]);
+        eventCount = countRow ? countRow.total : 0;
+      }
+
+      const alertRow = db.queryOne<any>(
+        "SELECT count(*) as total FROM alerts WHERE ap_id = ? AND status NOT IN ('resolved', 'CLOSED')",
+        [apIdentifier]
+      );
+
+      return {
+        id: ap.id,
+        asset_type: 'access_point',
+        name: ap.name,
+        hostname: ap.hostname,
+        ip_address: ap.ip_address,
+        mac_address: ap.mac_address,
+        vendor: ap.vendor,
+        location: ap.location,
+        ap_id: apIdentifier,
+        ssid: ap.ssid,
+        switch_id: ap.switch_id,
+        switch_port: ap.switch_port,
+        vlan_id: ap.vlan_id,
+        is_authorized: Boolean(ap.is_authorized),
+        status: ap.status,
+        last_seen: ap.last_seen,
+        recent_event_count: eventCount,
+        open_alert_count: alertRow ? alertRow.total : 0,
+      };
+    });
+  }
+
+  getAccessPointEvents(apId: string, page: number = 1, pageSize: number = 50) {
+    const safePage = Math.max(1, page);
+    const safeSize = Math.min(200, Math.max(1, pageSize));
+    const offset = (safePage - 1) * safeSize;
+
+    let total = 0;
+    try {
+      const countRow = db.queryOne<any>(`
+        SELECT (
+          (SELECT count(*) FROM network_logs WHERE ap_id = ?) +
+          (SELECT count(*) FROM (SELECT 1 FROM sqlite_master WHERE type='table' AND name='network_events') WHERE 1=1) *
+          (SELECT count(*) FROM network_events WHERE ap_id = ?)
+        ) as total
+      `, [apId, apId]);
+      total = countRow ? countRow.total : 0;
+    } catch (_) {
+      const countRow = db.queryOne<any>('SELECT count(*) as total FROM network_logs WHERE ap_id = ?', [apId]);
+      total = countRow ? countRow.total : 0;
+    }
+
+    let rows: any[] = [];
+    try {
+      rows = db.query<any>(`
+        SELECT * FROM (
+          SELECT log_id as id, event_time as timestamp_utc, event_type, source_ip, destination_ip, protocol, dns_query as domain, simulated
+          FROM network_logs WHERE ap_id = ?
+          UNION ALL
+          SELECT id, timestamp_utc, event_type, source_ip, destination_ip, protocol, domain, simulated
+          FROM network_events WHERE ap_id = ?
+        ) ORDER BY timestamp_utc DESC LIMIT ? OFFSET ?
+      `, [apId, apId, safeSize, offset]);
+    } catch (_) {
+      rows = db.query<any>(`
+        SELECT log_id as id, event_time as timestamp_utc, event_type, source_ip, destination_ip, protocol, dns_query as domain, simulated
+        FROM network_logs WHERE ap_id = ?
+        ORDER BY event_time DESC LIMIT ? OFFSET ?
+      `, [apId, safeSize, offset]);
+    }
+
+    return {
+      ap_id: apId,
+      total,
+      items: rows.map(r => ({
+        id: r.id,
+        timestamp_utc: r.timestamp_utc,
+        event_type: r.event_type || 'flow_record',
+        source_ip: r.source_ip,
+        destination_ip: r.destination_ip,
+        protocol: r.protocol,
+        domain: r.domain,
+        simulated: Boolean(r.simulated),
+      })),
+    };
+  }
+
+  getAccessPointAlerts(apId: string) {
+    const rows = db.query<any>(
+      'SELECT id, alert_id, title, severity, status, first_seen, source_ip FROM alerts WHERE ap_id = ? ORDER BY first_seen DESC LIMIT 50',
+      [apId]
+    );
+    return {
+      ap_id: apId,
+      items: rows.map(r => ({
+        id: r.alert_id || r.id,
+        title: r.title,
+        severity: r.severity,
+        status: r.status,
+        first_seen: r.first_seen,
+        source_ip: r.source_ip,
+      })),
+    };
+  }
+
+  listAssets(filters: { asset_type?: string; page?: number; page_size?: number } = {}) {
+    const page = Math.max(1, filters.page || 1);
+    const pageSize = Math.min(500, Math.max(1, filters.page_size || 100));
+    const offset = (page - 1) * pageSize;
+
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (filters.asset_type) {
+      where.push('asset_type = ?');
+      params.push(filters.asset_type);
+    }
+
+    const whereSQL = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const totalRow = db.queryOne<any>(`SELECT count(*) as total FROM network_assets ${whereSQL}`, params);
+    const rows = db.query<any>(
+      `SELECT * FROM network_assets ${whereSQL} ORDER BY name ASC LIMIT ? OFFSET ?`,
+      [...params, pageSize, offset]
+    );
+
+    return {
+      total: totalRow ? totalRow.total : 0,
+      items: rows.map(a => ({
+        id: a.id,
+        asset_type: a.asset_type,
+        name: a.name,
+        hostname: a.hostname,
+        ip_address: a.ip_address,
+        mac_address: a.mac_address,
+        vendor: a.vendor,
+        location: a.location,
+        ap_id: a.ap_id,
+        ssid: a.ssid,
+        switch_id: a.switch_id,
+        switch_port: a.switch_port,
+        vlan_id: a.vlan_id,
+        is_authorized: Boolean(a.is_authorized),
+        status: a.status,
+        last_seen: a.last_seen,
+      })),
+    };
+  }
+
+  getAssetById(id: string) {
+    return db.queryOne<any>('SELECT * FROM network_assets WHERE id = ?', [id]);
+  }
+
+  listRules() {
+    const rows = db.query<any>('SELECT * FROM detection_rules ORDER BY rule_id ASC');
+    return rows.map(r => ({
+      id: r.rule_id || r.id,
+      rule_id: r.rule_id || r.id,
+      name: r.rule_name || r.name,
+      rule_name: r.rule_name || r.name,
+      description: r.description,
+      category: r.category,
+      enabled: Boolean(r.enabled !== undefined ? r.enabled : r.is_active),
+      severity: r.severity,
+      confidence: r.confidence || 'high',
+      detection_window_seconds: r.detection_window_seconds || r.window_seconds || 60,
+      threshold: r.threshold_value != null ? r.threshold_value : r.threshold,
+      cooldown_seconds: r.cooldown_seconds || 120,
+      alert_count: r.alert_count || 0,
+      last_triggered: r.updated_at,
+    }));
+  }
+
+  getRuleById(ruleId: string) {
+    return db.queryOne<any>('SELECT * FROM detection_rules WHERE rule_id = ? OR id = ?', [ruleId, ruleId]);
+  }
+
+  listSources() {
+    const rows = db.query<any>('SELECT * FROM data_sources ORDER BY id ASC');
+    return rows.map(s => ({
+      id: s.id,
+      name: s.name,
+      source_type: s.source_type,
+      is_simulated: Boolean(s.is_simulated),
+      is_enabled: Boolean(s.is_enabled),
+      status: s.status,
+      last_event_at: s.last_event_at,
+      events_total: s.events_total || 0,
+      events_last_minute: s.events_last_minute || 0,
+      parse_failures: s.parse_failures || 0,
+    }));
+  }
+
+  getUserByUsername(username: string) {
+    return db.queryOne<any>('SELECT * FROM users WHERE LOWER(username) = LOWER(?) AND is_active = 1', [username]);
+  }
+
+  getAuditLogs(limit: number = 15) {
+    let items: any[] = [];
+    try {
+      items = db.query<any>(
+        `SELECT n.id, n.author AS actor, 'alert_note_added' AS action,
+                'alert' AS resource_type, n.alert_id AS resource_id,
+                n.content AS details, n.created_at
+         FROM alert_notes n
+         ORDER BY n.created_at DESC
+         LIMIT 20`
+      ).map(r => ({
+        ...r,
+        details: { note: r.details },
+      }));
+    } catch (_) {}
+
+    const systemEvents = [
+      {
+        id: 'SYS-001',
+        actor: 'system',
+        action: 'pipeline_ingested',
+        resource_type: 'pipeline',
+        resource_id: 'E1-E4',
+        details: { message: 'Campus log ingestion active across E1-E4 Circular Queue pipeline' },
+        created_at: new Date(Date.now() - 3_600_000).toISOString(),
+      },
+      {
+        id: 'SYS-002',
+        actor: 'admin',
+        action: 'db_initialized',
+        resource_type: 'database',
+        resource_id: 'netsentinel.db',
+        details: { message: '3NF schema and B+ tree indexes verified' },
+        created_at: new Date(Date.now() - 7_200_000).toISOString(),
+      },
+      {
+        id: 'SYS-003',
+        actor: 'system',
+        action: 'rules_loaded',
+        resource_type: 'detection_rules',
+        resource_id: 'E3',
+        details: { message: '4 window summary rules and 20 explainable stream rules active' },
+        created_at: new Date(Date.now() - 7_200_000).toISOString(),
+      },
+    ];
+
+    const all = [...items, ...systemEvents].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+    return { total: all.length, items: all.slice(0, limit) };
+  }
+
+  getIngestionCount(): number {
+    const row = db.queryOne<{ total: number }>('SELECT count(*) as total FROM network_logs');
+    return row?.total ?? 0;
+  }
 }

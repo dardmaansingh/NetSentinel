@@ -31,12 +31,27 @@ export class LogAlertManagementEngine {
   storeFaults = this.repo.storeFaults.bind(this.repo);
   storeAlert = this.repo.storeAlert.bind(this.repo);
   storeUserUploadAnalysis = this.repo.storeUserUploadAnalysis.bind(this.repo);
+  createAsset = this.repo.createAsset.bind(this.repo);
+  createUser = this.repo.createUser.bind(this.repo);
+  updateRule = this.repo.updateRule.bind(this.repo);
 
   searchLogs = this.queries.searchLogs.bind(this.queries);
+  getEventById = this.queries.getEventById.bind(this.queries);
   searchAlerts = this.queries.searchAlerts.bind(this.queries);
   getAlertById = this.queries.getAlertById.bind(this.queries);
   updateAlertStatus = this.queries.updateAlertStatus.bind(this.queries);
   getWindowSummaries = this.queries.getWindowSummaries.bind(this.queries);
+  listAccessPoints = this.queries.listAccessPoints.bind(this.queries);
+  getAccessPointEvents = this.queries.getAccessPointEvents.bind(this.queries);
+  getAccessPointAlerts = this.queries.getAccessPointAlerts.bind(this.queries);
+  listAssets = this.queries.listAssets.bind(this.queries);
+  getAssetById = this.queries.getAssetById.bind(this.queries);
+  listRules = this.queries.listRules.bind(this.queries);
+  getRuleById = this.queries.getRuleById.bind(this.queries);
+  listSources = this.queries.listSources.bind(this.queries);
+  getUserByUsername = this.queries.getUserByUsername.bind(this.queries);
+  getAuditLogs = this.queries.getAuditLogs.bind(this.queries);
+  getIngestionCount = this.queries.getIngestionCount.bind(this.queries);
   getUserUploads = this.queries.getUserUploads.bind(this.queries);
   getUserUploadDetail = this.queries.getUserUploadDetail.bind(this.queries);
 

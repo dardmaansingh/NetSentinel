@@ -222,4 +222,87 @@ export class StorageRepository {
       created_at: now,
     };
   }
+
+  // Register a new asset device in 3NF network_assets table
+  createAsset(body: Record<string, any>) {
+    const id = String(body.id || `AST-${Date.now()}`);
+    const now = new Date().toISOString();
+    db.execute(
+      `INSERT INTO network_assets (
+        id, asset_type, name, hostname, ip_address, mac_address, vendor,
+        location, description, ap_id, ssid, switch_id, switch_port, vlan_id,
+        is_authorized, status, last_seen, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id, body.asset_type || 'station', body.name || 'Campus Device',
+        body.hostname || null, body.ip_address || null, body.mac_address || null,
+        body.vendor || null, body.location || 'Campus', body.description || null,
+        body.ap_id || null, body.ssid || null, body.switch_id || null,
+        body.switch_port || null, body.vlan_id || null,
+        body.is_authorized !== undefined ? (body.is_authorized ? 1 : 0) : 1,
+        body.status || 'online', now, now, now,
+      ]
+    );
+    db.saveImmediate();
+    return db.queryOne<any>('SELECT * FROM network_assets WHERE id = ?', [id]);
+  }
+
+  // Register user with salted PBKDF2 hash
+  createUser(params: { username: string; passwordHash: string; fullName?: string; email?: string | null; role?: string }) {
+    const id = `USR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const now = new Date().toISOString();
+    db.execute(
+      `INSERT INTO users (id, user_id, username, password_hash, hashed_password, role, full_name, email, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [
+        id, id, params.username, params.passwordHash, params.passwordHash,
+        params.role || 'analyst', params.fullName || params.username, params.email || null, now,
+      ]
+    );
+    db.saveImmediate();
+    return {
+      id,
+      username: params.username,
+      full_name: params.fullName || params.username,
+      email: params.email || null,
+      role: params.role || 'analyst',
+      created_at: now,
+    };
+  }
+
+  // Update detection rule state & thresholds
+  updateRule(ruleId: string, body: Record<string, any>) {
+    const existing = db.queryOne<any>('SELECT * FROM detection_rules WHERE rule_id = ? OR id = ?', [ruleId, ruleId]);
+    if (!existing) return null;
+
+    const now = new Date().toISOString();
+    const enabled = body.enabled !== undefined ? (body.enabled ? 1 : 0) : existing.enabled;
+    const severity = body.severity || existing.severity;
+    const threshold = body.threshold !== undefined ? Number(body.threshold) : (existing.threshold_value ?? existing.threshold);
+    const winSec = body.detection_window_seconds !== undefined
+      ? Number(body.detection_window_seconds)
+      : (existing.detection_window_seconds ?? existing.window_seconds ?? 60);
+    const cooldown = body.cooldown_seconds !== undefined ? Number(body.cooldown_seconds) : (existing.cooldown_seconds ?? 120);
+
+    db.execute(
+      `UPDATE detection_rules
+       SET enabled = ?, is_active = ?, severity = ?, threshold = ?, threshold_value = ?,
+           detection_window_seconds = ?, window_seconds = ?, cooldown_seconds = ?, updated_at = ?
+       WHERE rule_id = ? OR id = ?`,
+      [enabled, enabled, severity, threshold, threshold, winSec, winSec, cooldown, now, ruleId, ruleId]
+    );
+    db.saveImmediate();
+
+    const updated = db.queryOne<any>('SELECT * FROM detection_rules WHERE rule_id = ? OR id = ?', [ruleId, ruleId]);
+    return {
+      id: updated.rule_id || updated.id,
+      rule_id: updated.rule_id || updated.id,
+      name: updated.rule_name || updated.name,
+      enabled: Boolean(updated.enabled !== undefined ? updated.enabled : updated.is_active),
+      severity: updated.severity,
+      threshold: updated.threshold_value != null ? updated.threshold_value : updated.threshold,
+      detection_window_seconds: updated.detection_window_seconds || updated.window_seconds || 60,
+      cooldown_seconds: updated.cooldown_seconds || 120,
+    };
+  }
 }
