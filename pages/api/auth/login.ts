@@ -1,8 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { db, DatabaseManager } from '@/database/db';
 import { setSessionCookie } from '@/lib/auth';
+import { e4ManagementEngine } from '@engines/e4_storage';
 
-// POST /api/auth/login — verify salted PBKDF2 password hash and issue session cookie
+// POST /api/auth/login — verify salted PBKDF2 password hash via E4 and issue signed cookie
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ detail: 'Method not allowed' });
 
@@ -15,11 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ detail: 'Username and password are required.' });
     }
 
-    const userRow = db.queryOne<any>(
-      'SELECT * FROM users WHERE LOWER(username) = LOWER(?) AND is_active = 1',
-      [username]
-    );
-
+    const userRow = e4ManagementEngine.getUserByUsername(username);
     const storedHash = userRow?.password_hash || userRow?.hashed_password;
     if (!userRow || !DatabaseManager.verifyPassword(password, storedHash)) {
       return res.status(401).json({ detail: 'Invalid username or password.' });
