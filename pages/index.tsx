@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useApi } from '@/hooks/useApi'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import type { OverviewMetrics, Alert, WsMessage } from '@/types'
@@ -35,6 +35,7 @@ const TOOLTIP_STYLE = {
 export default function Dashboard() {
   const { data, loading, refetch } = useApi<OverviewMetrics>('/api/metrics/overview')
   const [liveAlerts, setLiveAlerts] = useState<Alert[]>([])
+  const [refreshMs, setRefreshMs] = useState<number>(30000)
 
   const onMessage = useCallback((msg: WsMessage) => {
     if (msg.type === 'alert.new') {
@@ -44,6 +45,14 @@ export default function Dashboard() {
   }, [refetch])
 
   useWebSocket(onMessage)
+
+  useEffect(() => {
+    if (refreshMs <= 0) return
+    const timer = setInterval(() => {
+      refetch()
+    }, refreshMs)
+    return () => clearInterval(timer)
+  }, [refreshMs, refetch])
 
   const chartData = (data?.event_volume_24h ?? []).map(d => ({
     time: format(new Date(d.hour), 'HH:mm'),
@@ -86,11 +95,15 @@ export default function Dashboard() {
             <RefreshCw size={12} className={loading ? 'animate-spin text-green-600' : 'text-gray-600'} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
-          <select className="select text-xs py-1 px-2 w-auto shadow-sm">
-            <option>Auto Refresh: 10s</option>
-            <option>Auto Refresh: 30s</option>
-            <option>Auto Refresh: 1m</option>
-            <option>Manual Refresh</option>
+          <select
+            className="select text-xs py-1 px-2 w-auto shadow-sm"
+            value={refreshMs}
+            onChange={e => setRefreshMs(Number(e.target.value))}
+          >
+            <option value={10000}>Auto Refresh: 10s</option>
+            <option value={30000}>Auto Refresh: 30s</option>
+            <option value={60000}>Auto Refresh: 1m</option>
+            <option value={0}>Manual Refresh</option>
           </select>
         </div>
       </div>

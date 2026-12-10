@@ -1,13 +1,13 @@
 import { useEffect, useRef, useCallback } from 'react';
 import type { WsMessage } from '@/types';
 
+// Connect only when NEXT_PUBLIC_WS_URL is explicitly configured; Next.js full-stack uses REST polling cleanly
 function getWsUrl(): string {
   if (typeof window === 'undefined') return '';
   if (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_WS_URL) {
-    return process.env.NEXT_PUBLIC_WS_URL;
+    return process.env.NEXT_PUBLIC_WS_URL.trim();
   }
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/ws/events`;
+  return '';
 }
 
 export function useWebSocket(onMessage: (msg: WsMessage) => void) {
@@ -17,10 +17,10 @@ export function useWebSocket(onMessage: (msg: WsMessage) => void) {
 
   const connect = useCallback(() => {
     if (!mountedRef.current || typeof window === 'undefined') return;
+    const url = getWsUrl();
+    if (!url) return;
 
     try {
-      const url = getWsUrl();
-      if (!url) return;
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
@@ -49,7 +49,6 @@ export function useWebSocket(onMessage: (msg: WsMessage) => void) {
   useEffect(() => {
     mountedRef.current = true;
     connect();
-
     return () => {
       mountedRef.current = false;
       clearTimeout(reconnectTimerRef.current);
