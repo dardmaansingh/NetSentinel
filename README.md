@@ -5,9 +5,9 @@
 
 ---
 
+
 ## System Architecture
 Activity one
-Vaidehi's work
 ```
 Raw Logs / CSV / Packets
    │
