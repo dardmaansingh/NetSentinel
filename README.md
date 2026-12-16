@@ -9,7 +9,7 @@ swhgwjdgjd smita smita
 
 ## System Architecture
 Activity one
-```
+```sdf
 Raw Logs / CSV / Packets
    │
    ▼
