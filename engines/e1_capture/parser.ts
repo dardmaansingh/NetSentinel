@@ -5,6 +5,7 @@
 
 import { CleanTrafficEvent, RawPacket } from '../../src/types';
 import { isValidIpAddress } from './deduplicator';
+import { enrichWirelessTelemetry } from './wireless-enricher';
 
 export interface DecodedHeaders {
   ethernet: {
@@ -84,7 +85,7 @@ export function normalizeRawPacketAliases(raw: Record<string, unknown>): RawPack
   const dnsQuery = get('dns_query', 'query', 'domain', 'hostname');
   const logType = get('log_type', 'event_type', 'type', 'category', 'fault_type');
 
-  return {
+  const normalized: RawPacket = {
     ...raw,
     Timestamp: ts ? String(ts) : new Date().toISOString(),
     Source_IP: srcIp ? String(srcIp).trim() : '',
@@ -97,6 +98,36 @@ export function normalizeRawPacketAliases(raw: Record<string, unknown>): RawPack
     Connection_State: connState ? String(connState).trim().toUpperCase() : 'ESTABLISHED',
     DNS_Query: dnsQuery ? String(dnsQuery).trim() : '',
     Log_Type: logType ? String(logType).trim() : 'NORMAL_TRAFFIC',
+  };
+
+  // Enrich any missing wireless / 4G-5G RF telemetry fields automatically
+  const rf = enrichWirelessTelemetry({
+    ...normalized,
+    RSRP_dBm_SIMULATED: get('rsrp_dbm_simulated', 'rsrp_dbm', 'rsrp'),
+    RSRQ_dB_SIMULATED: get('rsrq_db_simulated', 'rsrq_db', 'rsrq'),
+    Network_Gen_SIMULATED: get('network_gen_simulated', 'network_gen', '4g_5g', 'radio_tech'),
+    RSSI_dBm_SIMULATED: get('rssi_dbm_simulated', 'rssi_dbm', 'rssi'),
+    SSID_SIMULATED: get('ssid_simulated', 'ssid'),
+    BSSID_SIMULATED: get('bssid_simulated', 'bssid'),
+    WiFi_Channel_SIMULATED: get('wifi_channel_simulated', 'wifi_channel', 'channel'),
+    WiFi_Band_SIMULATED: get('wifi_band_simulated', 'wifi_band', 'band'),
+    Access_Point_ID_SIMULATED: get('access_point_id_simulated', 'ap_id'),
+    Client_MAC_SIMULATED: get('client_mac_simulated', 'client_mac'),
+  });
+
+  return {
+    ...normalized,
+    Access_Point_ID_SIMULATED: rf.ap_id,
+    AP_Location_SIMULATED: rf.ap_location,
+    SSID_SIMULATED: rf.ssid,
+    BSSID_SIMULATED: rf.bssid,
+    Client_MAC_SIMULATED: rf.client_mac,
+    RSSI_dBm_SIMULATED: rf.rssi_dbm,
+    WiFi_Band_SIMULATED: rf.wifi_band,
+    WiFi_Channel_SIMULATED: rf.wifi_channel,
+    RSRP_dBm_SIMULATED: rf.rsrp_dbm,
+    RSRQ_dB_SIMULATED: rf.rsrq_db,
+    Network_Gen_SIMULATED: rf.network_gen,
   };
 }
 
@@ -128,6 +159,12 @@ export function formatToSyslog(packet: RawPacket): string {
   if (band) metaParts.push(`band="${band}"`);
   const channel = packet.WiFi_Channel_SIMULATED ?? packet.wifi_channel;
   if (channel != null && channel !== '') metaParts.push(`channel="${channel}"`);
+  const rsrp = packet.RSRP_dBm_SIMULATED ?? packet.rsrp_dbm;
+  if (rsrp != null && rsrp !== '') metaParts.push(`rsrp="${rsrp}"`);
+  const rsrq = packet.RSRQ_dB_SIMULATED ?? packet.rsrq_db;
+  if (rsrq != null && rsrq !== '') metaParts.push(`rsrq="${rsrq}"`);
+  const netGen = packet.Network_Gen_SIMULATED || packet.network_gen;
+  if (netGen) metaParts.push(`net_gen="${netGen}"`);
   const frameType = packet.IEEE80211_Frame_Type_SIMULATED || packet.frame_type;
   if (frameType) metaParts.push(`frame_type="${frameType}"`);
 
@@ -193,6 +230,15 @@ export function parsePacketToCleanEvent(packet: RawPacket, seqIndex: number): Cl
     conn_state: connState,
     dns_query: dnsQuery,
     log_type: logType,
+    ap_id: norm.Access_Point_ID_SIMULATED ? String(norm.Access_Point_ID_SIMULATED) : null,
+    ssid: norm.SSID_SIMULATED ? String(norm.SSID_SIMULATED) : null,
+    bssid: norm.BSSID_SIMULATED ? String(norm.BSSID_SIMULATED) : null,
+    wifi_channel: norm.WiFi_Channel_SIMULATED != null ? Number(norm.WiFi_Channel_SIMULATED) : null,
+    wifi_band: norm.WiFi_Band_SIMULATED ? String(norm.WiFi_Band_SIMULATED) : null,
+    rssi_dbm: norm.RSSI_dBm_SIMULATED != null ? Number(norm.RSSI_dBm_SIMULATED) : null,
+    rsrp_dbm: norm.RSRP_dBm_SIMULATED != null ? Number(norm.RSRP_dBm_SIMULATED) : null,
+    rsrq_db: norm.RSRQ_dB_SIMULATED != null ? Number(norm.RSRQ_dB_SIMULATED) : null,
+    network_gen: norm.Network_Gen_SIMULATED ? String(norm.Network_Gen_SIMULATED) : null,
     summary_line: summaryLine,
     syslog_message: syslogMsg,
     raw_packet: { ...packet, ...norm, Timestamp: isoTime },
