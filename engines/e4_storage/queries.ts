@@ -3,7 +3,10 @@
  */
 
 import { db } from '../../src/database/db';
+import { enrichWirelessTelemetry } from '../e1_capture/wireless-enricher';
 import {
+  AccessPointConnectedSummary,
+  AccessPointDeviceDetail,
   Alert,
   NetworkLogRecord,
   PaginatedResponse,
@@ -92,17 +95,17 @@ export class StorageQueries {
     try {
       rows = db.query<Record<string, unknown>>(
         `SELECT * FROM (
-           SELECT log_id as id, event_time as timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, packet_size as bytes_sent, 0 as bytes_received, packet_count as packets, dns_query as domain, ap_id, ssid, bssid, client_mac, rssi_dbm, wifi_band, wifi_channel, frame_type, event_type, simulated, extra_metadata
+           SELECT log_id as id, event_time as timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, packet_size as bytes_sent, 0 as bytes_received, packet_count as packets, dns_query as domain, ap_id, ssid, bssid, client_mac, rssi_dbm, wifi_band, wifi_channel, rsrp_dbm, rsrq_db, network_gen, frame_type, event_type, simulated, extra_metadata
            FROM network_logs ${nlWhereSQL}
            UNION ALL
-           SELECT id, timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, bytes_sent, bytes_received, packets, domain, ap_id, '' as ssid, '' as bssid, client_mac, 0 as rssi_dbm, vlan_id as wifi_band, 0 as wifi_channel, '' as frame_type, event_type, simulated, extra_metadata
+           SELECT id, timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, bytes_sent, bytes_received, packets, domain, ap_id, '' as ssid, '' as bssid, client_mac, NULL as rssi_dbm, vlan_id as wifi_band, NULL as wifi_channel, NULL as rsrp_dbm, NULL as rsrq_db, NULL as network_gen, '' as frame_type, event_type, simulated, extra_metadata
            FROM network_events ${neWhereSQL}
          ) ORDER BY timestamp_utc DESC LIMIT ? OFFSET ?`,
         [...nlParams, ...neParams, pageSize, offset]
       );
     } catch (_) {
       rows = db.query<Record<string, unknown>>(
-        `SELECT log_id as id, event_time as timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, packet_size as bytes_sent, 0 as bytes_received, packet_count as packets, dns_query as domain, ap_id, ssid, bssid, client_mac, rssi_dbm, wifi_band, wifi_channel, frame_type, event_type, simulated, extra_metadata
+        `SELECT log_id as id, event_time as timestamp_utc, source_ip, destination_ip, source_port, destination_port, protocol, packet_size as bytes_sent, 0 as bytes_received, packet_count as packets, dns_query as domain, ap_id, ssid, bssid, client_mac, rssi_dbm, wifi_band, wifi_channel, rsrp_dbm, rsrq_db, network_gen, frame_type, event_type, simulated, extra_metadata
          FROM network_logs ${nlWhereSQL}
          ORDER BY timestamp_utc DESC LIMIT ? OFFSET ?`,
         [...nlParams, pageSize, offset]
@@ -114,13 +117,35 @@ export class StorageQueries {
       if (typeof r.extra_metadata === 'string') {
         try { meta = JSON.parse(r.extra_metadata); } catch (_) { meta = null; }
       }
-      if (!meta && (r.bssid || r.rssi_dbm != null || r.frame_type)) {
-        meta = {
-          bssid: r.bssid, rssi_dbm: r.rssi_dbm, wifi_band: r.wifi_band,
-          wifi_channel: r.wifi_channel, frame_type: r.frame_type,
-          ap_id: r.ap_id, ssid: r.ssid, client_mac: r.client_mac,
-        };
-      }
+      // Guarantee every event/IP has full Wireless + 4G/5G RF telemetry
+      const rf = enrichWirelessTelemetry({
+        source_ip: r.source_ip,
+        ap_id: r.ap_id,
+        ssid: r.ssid || null,
+        bssid: r.bssid || null,
+        client_mac: r.client_mac || null,
+        rssi_dbm: r.rssi_dbm != null && Number(r.rssi_dbm) !== 0 ? r.rssi_dbm : null,
+        wifi_band: r.wifi_band || null,
+        wifi_channel: r.wifi_channel != null && Number(r.wifi_channel) !== 0 ? r.wifi_channel : null,
+        rsrp_dbm: r.rsrp_dbm != null ? r.rsrp_dbm : meta?.rsrp_dbm,
+        rsrq_db: r.rsrq_db != null ? r.rsrq_db : meta?.rsrq_db,
+        network_gen: r.network_gen || meta?.network_gen,
+      });
+
+      meta = {
+        ...(meta || {}),
+        bssid: rf.bssid,
+        rssi_dbm: rf.rssi_dbm,
+        wifi_band: rf.wifi_band,
+        wifi_channel: rf.wifi_channel,
+        rsrp_dbm: rf.rsrp_dbm,
+        rsrq_db: rf.rsrq_db,
+        network_gen: rf.network_gen,
+        ap_id: rf.ap_id,
+        ssid: rf.ssid,
+        client_mac: rf.client_mac,
+      };
+
       return {
         id: String(r.id),
         log_id: String(r.id),
@@ -137,17 +162,20 @@ export class StorageQueries {
         dns_query: r.domain ? String(r.domain) : null,
         dns_record_type: 'A',
         dns_response_code: 'NOERROR',
-        ap_id: r.ap_id ? String(r.ap_id) : null,
-        ssid: r.ssid ? String(r.ssid) : null,
-        bssid: r.bssid ? String(r.bssid) : null,
-        client_mac: r.client_mac ? String(r.client_mac) : null,
-        rssi_dbm: r.rssi_dbm != null ? Number(r.rssi_dbm) : null,
-        wifi_band: r.wifi_band ? String(r.wifi_band) : null,
-        wifi_channel: r.wifi_channel != null ? Number(r.wifi_channel) : null,
+        ap_id: rf.ap_id,
+        ssid: rf.ssid,
+        bssid: rf.bssid,
+        client_mac: rf.client_mac,
+        rssi_dbm: rf.rssi_dbm,
+        wifi_band: rf.wifi_band,
+        wifi_channel: rf.wifi_channel,
+        rsrp_dbm: rf.rsrp_dbm,
+        rsrq_db: rf.rsrq_db,
+        network_gen: rf.network_gen,
         frame_type: r.frame_type ? String(r.frame_type) : null,
-        switch_id: r.ap_id ? String(r.ap_id) : null,
-        switch_port: r.wifi_channel ? `Ch${r.wifi_channel}` : null,
-        vlan_id: r.wifi_band ? String(r.wifi_band) : null,
+        switch_id: rf.ap_id,
+        switch_port: `Ch${rf.wifi_channel}`,
+        vlan_id: rf.wifi_band,
         username: '',
         authentication_result: 'SUCCESS',
         bytes_sent: Number(r.bytes_sent || 0),
@@ -423,13 +451,27 @@ export class StorageQueries {
     if (typeof row.extra_metadata === 'string') {
       try { meta = JSON.parse(row.extra_metadata); } catch (_) { meta = null; }
     }
-    if (!meta && (row.bssid || row.rssi_dbm != null || row.frame_type)) {
-      meta = {
-        bssid: row.bssid, rssi_dbm: row.rssi_dbm, wifi_band: row.wifi_band,
-        wifi_channel: row.wifi_channel, frame_type: row.frame_type,
-        ap_id: row.ap_id, ssid: row.ssid, client_mac: row.client_mac,
-      };
-    }
+    const rf = enrichWirelessTelemetry({
+      source_ip: row.source_ip,
+      ap_id: row.ap_id,
+      ssid: row.ssid || null,
+      bssid: row.bssid || null,
+      client_mac: row.client_mac || null,
+      rssi_dbm: row.rssi_dbm != null && Number(row.rssi_dbm) !== 0 ? row.rssi_dbm : null,
+      wifi_band: row.wifi_band || null,
+      wifi_channel: row.wifi_channel != null && Number(row.wifi_channel) !== 0 ? row.wifi_channel : null,
+      rsrp_dbm: row.rsrp_dbm != null ? row.rsrp_dbm : meta?.rsrp_dbm,
+      rsrq_db: row.rsrq_db != null ? row.rsrq_db : meta?.rsrq_db,
+      network_gen: row.network_gen || meta?.network_gen,
+    });
+
+    meta = {
+      ...(meta || {}),
+      bssid: rf.bssid, rssi_dbm: rf.rssi_dbm, wifi_band: rf.wifi_band,
+      wifi_channel: rf.wifi_channel, rsrp_dbm: rf.rsrp_dbm,
+      rsrq_db: rf.rsrq_db, network_gen: rf.network_gen,
+      ap_id: rf.ap_id, ssid: rf.ssid, client_mac: rf.client_mac,
+    };
 
     return {
       id: row.log_id || row.id,
@@ -444,17 +486,20 @@ export class StorageQueries {
       domain: row.dns_query || row.domain,
       dns_record_type: 'A',
       dns_response_code: 'NOERROR',
-      ap_id: row.ap_id,
-      ssid: row.ssid,
-      bssid: row.bssid || null,
-      client_mac: row.client_mac,
-      rssi_dbm: row.rssi_dbm != null ? Number(row.rssi_dbm) : null,
-      wifi_band: row.wifi_band || null,
-      wifi_channel: row.wifi_channel != null ? Number(row.wifi_channel) : null,
+      ap_id: rf.ap_id,
+      ssid: rf.ssid,
+      bssid: rf.bssid,
+      client_mac: rf.client_mac,
+      rssi_dbm: rf.rssi_dbm,
+      wifi_band: rf.wifi_band,
+      wifi_channel: rf.wifi_channel,
+      rsrp_dbm: rf.rsrp_dbm,
+      rsrq_db: rf.rsrq_db,
+      network_gen: rf.network_gen,
       frame_type: row.frame_type || null,
-      switch_id: row.ap_id,
-      switch_port: row.wifi_channel ? `Ch${row.wifi_channel}` : null,
-      vlan_id: row.wifi_band,
+      switch_id: rf.ap_id,
+      switch_port: `Ch${rf.wifi_channel}`,
+      vlan_id: rf.wifi_band,
       username: '',
       authentication_result: 'SUCCESS',
       bytes_sent: row.bytes_transferred || row.bytes_sent || 0,
@@ -731,5 +776,105 @@ export class StorageQueries {
   getIngestionCount(): number {
     const row = db.queryOne<{ total: number }>('SELECT count(*) as total FROM network_logs');
     return row?.total ?? 0;
+  }
+
+  // Group unique connected client IPs / devices per Access Point with RF & protocol metrics
+  getDevicesPerAccessPoint(): AccessPointConnectedSummary[] {
+    const aps = db.query<any>("SELECT * FROM network_assets WHERE asset_type = 'access_point' ORDER BY ap_id ASC, name ASC");
+    const apRows = db.query<any>(`
+      SELECT
+        ap_id,
+        source_ip,
+        MAX(client_mac) AS client_mac,
+        MAX(protocol) AS protocol,
+        MAX(ssid) AS ssid,
+        MAX(bssid) AS bssid,
+        MAX(wifi_channel) AS wifi_channel,
+        MAX(wifi_band) AS wifi_band,
+        ROUND(AVG(rssi_dbm)) AS avg_rssi,
+        ROUND(AVG(rsrp_dbm)) AS avg_rsrp,
+        ROUND(AVG(rsrq_db), 1) AS avg_rsrq,
+        MAX(network_gen) AS network_gen,
+        SUM(COALESCE(bytes_transferred, 0)) AS bytes_transferred,
+        COUNT(*) AS event_count,
+        MAX(event_time) AS last_seen
+      FROM network_logs
+      WHERE ap_id IS NOT NULL AND ap_id != '' AND source_ip IS NOT NULL
+      GROUP BY ap_id, source_ip
+      ORDER BY ap_id ASC, event_count DESC
+    `);
+
+    const deviceMap = new Map<string, AccessPointDeviceDetail[]>();
+    for (const r of apRows) {
+      const rf = enrichWirelessTelemetry({
+        source_ip: r.source_ip,
+        ap_id: r.ap_id,
+        ssid: r.ssid,
+        bssid: r.bssid,
+        client_mac: r.client_mac,
+        rssi_dbm: r.avg_rssi,
+        wifi_band: r.wifi_band,
+        wifi_channel: r.wifi_channel,
+        rsrp_dbm: r.avg_rsrp,
+        rsrq_db: r.avg_rsrq,
+        network_gen: r.network_gen,
+      });
+
+      const list = deviceMap.get(String(r.ap_id)) || [];
+      list.push({
+        source_ip: String(r.source_ip),
+        client_mac: rf.client_mac,
+        protocol: String(r.protocol || 'TCP').toUpperCase(),
+        ssid: rf.ssid,
+        bssid: rf.bssid,
+        wifi_channel: rf.wifi_channel,
+        wifi_band: rf.wifi_band,
+        rssi_dbm: rf.rssi_dbm,
+        rsrp_dbm: rf.rsrp_dbm,
+        rsrq_db: rf.rsrq_db,
+        network_gen: rf.network_gen,
+        bytes_transferred: Number(r.bytes_transferred || 0),
+        event_count: Number(r.event_count || 0),
+        last_seen: String(r.last_seen || new Date().toISOString()),
+      });
+      deviceMap.set(String(r.ap_id), list);
+    }
+
+    return aps.map(ap => {
+      const apId = String(ap.ap_id || ap.id);
+      const devices = deviceMap.get(apId) || [];
+      const rfDefaults = enrichWirelessTelemetry({ source_ip: ap.ip_address || apId, ap_id: apId, ssid: ap.ssid });
+      const totalEvents = devices.reduce((s, d) => s + d.event_count, 0);
+      const avgRssi = devices.length > 0
+        ? Math.round(devices.reduce((s, d) => s + d.rssi_dbm, 0) / devices.length)
+        : rfDefaults.rssi_dbm;
+      const avgRsrp = devices.length > 0
+        ? Math.round(devices.reduce((s, d) => s + d.rsrp_dbm, 0) / devices.length)
+        : rfDefaults.rsrp_dbm;
+      const avgRsrq = devices.length > 0
+        ? Number((devices.reduce((s, d) => s + d.rsrq_db, 0) / devices.length).toFixed(1))
+        : rfDefaults.rsrq_db;
+      const genCounts = new Map<string, number>();
+      devices.forEach(d => genCounts.set(d.network_gen, (genCounts.get(d.network_gen) || 0) + 1));
+      const dominantGen = Array.from(genCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || rfDefaults.network_gen;
+
+      return {
+        ap_id: apId,
+        name: ap.name || apId,
+        location: ap.location || 'Campus',
+        ssid: devices[0]?.ssid || ap.ssid || rfDefaults.ssid,
+        bssid: devices[0]?.bssid || rfDefaults.bssid,
+        wifi_band: devices[0]?.wifi_band || rfDefaults.wifi_band,
+        wifi_channel: devices[0]?.wifi_channel || rfDefaults.wifi_channel,
+        status: ap.status || 'online',
+        connected_devices_count: devices.length,
+        total_events: totalEvents,
+        avg_rssi_dbm: avgRssi,
+        avg_rsrp_dbm: avgRsrp,
+        avg_rsrq_db: avgRsrq,
+        dominant_network_gen: dominantGen,
+        devices,
+      };
+    });
   }
 }
