@@ -5,8 +5,6 @@
 
 ---
 
-swhgwjdgjd smita smita
-
 ## System Architecture
 Activity one
 ```sdf
