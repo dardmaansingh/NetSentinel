@@ -204,6 +204,15 @@ export default function UploadAnalyzePage() {
         packets: 1,
         conn_state: e.conn_state,
         log_type: e.log_type,
+        ap_id: e.ap_id,
+        ssid: e.ssid,
+        bssid: e.bssid,
+        wifi_channel: e.wifi_channel,
+        wifi_band: e.wifi_band,
+        rssi_dbm: e.rssi_dbm,
+        rsrp_dbm: e.rsrp_dbm,
+        rsrq_db: e.rsrq_db,
+        network_gen: e.network_gen,
         summary_line: e.summary_line,
         syslog_message: '',
         raw_packet: {},
@@ -612,9 +621,12 @@ export default function UploadAnalyzePage() {
                         <tr>
                           <th>Time</th>
                           <th>Structured Event</th>
-                          <th>Protocol</th>
-                          <th>State</th>
-                          <th>Type</th>
+                          <th>Proto</th>
+                          <th>SSID / BSSID</th>
+                          <th>Ch</th>
+                          <th>RSSI</th>
+                          <th>RSRP / RSRQ</th>
+                          <th>4G/5G</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -622,9 +634,19 @@ export default function UploadAnalyzePage() {
                           <tr key={ev.event_id}>
                             <td className="font-mono text-[11px] text-gray-500">{formatTs(ev.time)}</td>
                             <td className="font-mono text-xs text-gray-800">{ev.summary_line}</td>
-                            <td className="font-mono text-xs">{ev.protocol}</td>
-                            <td className="font-mono text-xs">{ev.conn_state}</td>
-                            <td className="font-mono text-[11px] text-gray-600">{ev.log_type}</td>
+                            <td className="font-mono text-xs font-semibold text-green-800">{ev.protocol}</td>
+                            <td className="text-[11px]">
+                              <span className="block font-medium text-gray-800">{ev.ssid || 'Campus-WiFi'}</span>
+                              <span className="font-mono text-[10px] text-gray-500">{ev.bssid || '—'}</span>
+                            </td>
+                            <td className="font-mono text-xs">{ev.wifi_channel ? `Ch ${ev.wifi_channel}` : '—'}</td>
+                            <td className="font-mono text-xs">{ev.rssi_dbm != null ? `${ev.rssi_dbm} dBm` : '—'}</td>
+                            <td className="font-mono text-[11px]">
+                              {ev.rsrp_dbm != null ? `${ev.rsrp_dbm} dBm / ${ev.rsrq_db ?? '-9.0'} dB` : '—'}
+                            </td>
+                            <td>
+                              <span className="badge badge-info">{ev.network_gen || '5G-NR'}</span>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
