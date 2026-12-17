@@ -64,6 +64,40 @@ export class DashboardFeed {
       LIMIT 10
     `);
 
+    // Protocol distribution (TCP / UDP / DNS / HTTP / ICMP) from captured telemetry
+    let protocolDist = db.query<{ protocol: string; count: number; total_bytes: number }>(`
+      SELECT
+        CASE
+          WHEN destination_port = 53 OR (dns_query IS NOT NULL AND dns_query != '') THEN 'DNS'
+          WHEN destination_port IN (443, 8443) THEN 'HTTPS/TLS'
+          WHEN destination_port IN (80, 8080) THEN 'HTTP'
+          ELSE UPPER(COALESCE(NULLIF(protocol, ''), 'TCP'))
+        END AS protocol,
+        count(*) as count,
+        sum(COALESCE(bytes_transferred, 0)) as total_bytes
+      FROM network_logs
+      GROUP BY 1
+      ORDER BY count DESC
+      LIMIT 8
+    `);
+    if (protocolDist.length === 0) {
+      protocolDist = [
+        { protocol: 'TCP', count: 0, total_bytes: 0 },
+        { protocol: 'UDP', count: 0, total_bytes: 0 },
+      ];
+    }
+
+    // 4G / 5G Wireless generation distribution
+    let wirelessTechDist = db.query<{ network_gen: string; count: number }>(`
+      SELECT COALESCE(NULLIF(network_gen, ''), '5G-NR') AS network_gen, count(*) as count
+      FROM network_logs
+      GROUP BY 1
+      ORDER BY count DESC
+    `);
+    if (wirelessTechDist.length === 0) {
+      wirelessTechDist = [{ network_gen: '5G-NR', count: 0 }];
+    }
+
     return {
       total_events: totalEvents,
       events_per_minute: 2,
@@ -72,6 +106,8 @@ export class DashboardFeed {
       monitored_aps: monitoredAps,
       monitored_switches: monitoredSwitches,
       event_volume_24h: volume24h,
+      protocol_distribution: protocolDist,
+      wireless_tech_distribution: wirelessTechDist,
       recent_alerts: recentAlertsRows.map(a => ({
         id: a.alert_id || a.id,
         title: a.title,
