@@ -39,6 +39,9 @@ export interface NetworkLogRecord {
   rssi_dbm?: number | null;
   wifi_band?: string | null;
   wifi_channel?: number | null;
+  rsrp_dbm?: number | null;
+  rsrq_db?: number | null;
+  network_gen?: string | null;
   frame_type?: string | null;
   frame_subtype?: string | null;
   to_ds?: number;
@@ -195,6 +198,8 @@ export interface OverviewMetrics {
   monitored_aps: number;
   monitored_switches: number;
   event_volume_24h: { hour: string; count: number }[];
+  protocol_distribution: { protocol: string; count: number; total_bytes: number }[];
+  wireless_tech_distribution: { network_gen: string; count: number }[];
   recent_alerts: Partial<Alert>[];
 }
 
@@ -248,6 +253,12 @@ export interface RawPacket {
   wifi_band?: string;
   WiFi_Channel_SIMULATED?: number | string;
   wifi_channel?: number | string;
+  RSRP_dBm_SIMULATED?: number | string;
+  rsrp_dbm?: number | string;
+  RSRQ_dB_SIMULATED?: number | string;
+  rsrq_db?: number | string;
+  Network_Gen_SIMULATED?: string;
+  network_gen?: string;
   IEEE80211_Frame_Type_SIMULATED?: string;
   frame_type?: string;
   IEEE80211_Frame_Subtype_SIMULATED?: string;
@@ -280,9 +291,53 @@ export interface CleanTrafficEvent {
   conn_state: string;
   dns_query?: string | null;
   log_type: string;
+  ap_id?: string | null;
+  ssid?: string | null;
+  bssid?: string | null;
+  wifi_channel?: number | null;
+  wifi_band?: string | null;
+  rssi_dbm?: number | null;
+  rsrp_dbm?: number | null;
+  rsrq_db?: number | null;
+  network_gen?: string | null;
   summary_line: string; // e.g. "10.0.0.5 -> 8.8.8.8, port 53, UDP, 120 bytes"
   syslog_message: string;
   raw_packet: RawPacket;
+}
+
+export interface AccessPointDeviceDetail {
+  source_ip: string;
+  client_mac: string;
+  protocol: string;
+  ssid: string;
+  bssid: string;
+  wifi_channel: number;
+  wifi_band: string;
+  rssi_dbm: number;
+  rsrp_dbm: number;
+  rsrq_db: number;
+  network_gen: string;
+  bytes_transferred: number;
+  event_count: number;
+  last_seen: string;
+}
+
+export interface AccessPointConnectedSummary {
+  ap_id: string;
+  name: string;
+  location: string;
+  ssid: string;
+  bssid: string;
+  wifi_band: string;
+  wifi_channel: number;
+  status: string;
+  connected_devices_count: number;
+  total_events: number;
+  avg_rssi_dbm: number;
+  avg_rsrp_dbm: number;
+  avg_rsrq_db: number;
+  dominant_network_gen: string;
+  devices: AccessPointDeviceDetail[];
 }
 
 // E2 modular fault/log handler categories
