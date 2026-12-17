@@ -199,7 +199,7 @@ export default function DataSources() {
                   />
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Simulate live college campus traffic and inject attack scenarios to test detection rules
+                  Simulate college campus wireless traffic and inject attack scenarios to test detection rules
                 </p>
               </div>
             </div>
