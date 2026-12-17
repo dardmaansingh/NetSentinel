@@ -17,6 +17,7 @@ import { runModularHandlers } from './handlers';
 import { WindowAggregator } from './window-aggregator';
 import { runSequentialBaseline } from './sequential-baseline';
 import { ALLOWED_WORKER_COUNTS, normalizeWorkerCount, runMultithreadedWorkerPool } from './worker-pool';
+import { enrichWirelessTelemetry } from '../e1_capture/wireless-enricher';
 import { FaultRecord, NetworkLogRecord, RawPacket, WindowSummary } from '../../src/types';
 
 export { CircularQueue, runModularHandlers, runSequentialBaseline, runMultithreadedWorkerPool, normalizeWorkerCount, ALLOWED_WORKER_COUNTS, WindowAggregator };
@@ -142,6 +143,9 @@ export class LogProcessingEngine {
           else if (key === 'rssi') data.rssi_dbm = parseInt(val, 10);
           else if (key === 'band') data.wifi_band = val;
           else if (key === 'channel') data.wifi_channel = parseInt(val, 10);
+          else if (key === 'rsrp') data.rsrp_dbm = parseInt(val, 10);
+          else if (key === 'rsrq') data.rsrq_db = parseFloat(val);
+          else if (key === 'net_gen') data.network_gen = val;
           else if (key === 'frame_type') data.frame_type = val;
         }
       }
@@ -181,17 +185,35 @@ export class LogProcessingEngine {
     const dnsQuery = data.dns_query || data.domain || fallbackPacket?.DNS_Query || null;
     const connState = String(data.conn_state || fallbackPacket?.Connection_State || fallbackPacket?.conn_state || 'SUCCESS').toUpperCase();
 
+    const rf = enrichWirelessTelemetry({
+      source_ip: data.source_ip || fallbackPacket?.Source_IP || '0.0.0.0',
+      ap_id: data.ap_id || fallbackPacket?.Access_Point_ID_SIMULATED,
+      ap_location: fallbackPacket?.AP_Location_SIMULATED,
+      ssid: data.ssid || fallbackPacket?.SSID_SIMULATED,
+      bssid: data.bssid || fallbackPacket?.BSSID_SIMULATED,
+      client_mac: data.client_mac || fallbackPacket?.Client_MAC_SIMULATED,
+      rssi_dbm: data.rssi_dbm ?? fallbackPacket?.RSSI_dBm_SIMULATED,
+      wifi_band: data.wifi_band || fallbackPacket?.WiFi_Band_SIMULATED,
+      wifi_channel: data.wifi_channel ?? fallbackPacket?.WiFi_Channel_SIMULATED,
+      rsrp_dbm: data.rsrp_dbm ?? fallbackPacket?.RSRP_dBm_SIMULATED,
+      rsrq_db: data.rsrq_db ?? fallbackPacket?.RSRQ_dB_SIMULATED,
+      network_gen: data.network_gen || fallbackPacket?.Network_Gen_SIMULATED,
+    });
+
     const extraMeta = {
-      bssid: data.bssid || fallbackPacket?.BSSID_SIMULATED || null,
-      rssi_dbm: data.rssi_dbm != null ? data.rssi_dbm : (fallbackPacket?.RSSI_dBm_SIMULATED != null ? Number(fallbackPacket.RSSI_dBm_SIMULATED) : null),
-      wifi_band: data.wifi_band || fallbackPacket?.WiFi_Band_SIMULATED || null,
-      wifi_channel: data.wifi_channel != null ? data.wifi_channel : (fallbackPacket?.WiFi_Channel_SIMULATED != null ? Number(fallbackPacket.WiFi_Channel_SIMULATED) : null),
+      bssid: rf.bssid,
+      rssi_dbm: rf.rssi_dbm,
+      wifi_band: rf.wifi_band,
+      wifi_channel: rf.wifi_channel,
+      rsrp_dbm: rf.rsrp_dbm,
+      rsrq_db: rf.rsrq_db,
+      network_gen: rf.network_gen,
       frame_type: data.frame_type || fallbackPacket?.IEEE80211_Frame_Type_SIMULATED || null,
       frame_subtype: fallbackPacket?.IEEE80211_Frame_Subtype_SIMULATED || null,
-      ap_id: data.ap_id || fallbackPacket?.Access_Point_ID_SIMULATED || null,
-      ap_location: fallbackPacket?.AP_Location_SIMULATED || null,
-      ssid: data.ssid || fallbackPacket?.SSID_SIMULATED || null,
-      client_mac: data.client_mac || fallbackPacket?.Client_MAC_SIMULATED || null,
+      ap_id: rf.ap_id,
+      ap_location: rf.ap_location,
+      ssid: rf.ssid,
+      client_mac: rf.client_mac,
       source_mac: fallbackPacket?.Source_MAC_SIMULATED || null,
       destination_mac: fallbackPacket?.Destination_MAC_SIMULATED || null,
       provenance: fallbackPacket?.Data_Provenance || null,
@@ -231,6 +253,9 @@ export class LogProcessingEngine {
       rssi_dbm: extraMeta.rssi_dbm,
       wifi_band: extraMeta.wifi_band,
       wifi_channel: extraMeta.wifi_channel,
+      rsrp_dbm: extraMeta.rsrp_dbm,
+      rsrq_db: extraMeta.rsrq_db,
+      network_gen: extraMeta.network_gen,
       frame_type: extraMeta.frame_type,
       frame_subtype: extraMeta.frame_subtype,
       to_ds: extraMeta.to_ds,

@@ -4,7 +4,7 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import type { OverviewMetrics, Alert, WsMessage } from '@/types'
 import { formatTs, timeAgo, severityClass } from '@/lib/utils'
 import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
+  AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell
 } from 'recharts'
 import {
@@ -21,6 +21,8 @@ const SEV_COLORS: Record<string, string> = {
   low:           '#0284C7',
   informational: '#64748B',
 }
+
+const PROTO_COLORS = ['#237A3B', '#0284C7', '#EA580C', '#D97706', '#9333EA', '#0D9488']
 
 const TOOLTIP_STYLE = {
   backgroundColor: '#FFFFFF',
@@ -173,11 +175,11 @@ export default function Dashboard() {
               <span className="text-[9px] opacity-90">Support</span>
             </div>
 
-            {/* Tile 2: Threat Updates */}
+            {/* Tile 2: Rule Signatures */}
             <div className="fg-tile fg-tile-green">
               <RefreshCw size={16} className="mb-1" />
-              <span className="text-[11px] font-bold">Live</span>
-              <span className="text-[9px] opacity-90">Updates</span>
+              <span className="text-[11px] font-bold">20 Rules</span>
+              <span className="text-[9px] opacity-90">Signatures</span>
             </div>
 
             {/* Tile 3: IPS */}
@@ -295,18 +297,18 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* ── Row 3: Traffic Throughput Chart & Severity Breakdown ── */}
+      {/* ── Row 3: Traffic Throughput, Protocol Distribution & Severity ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
         {/* 24-Hour Event Volume (Area Chart) */}
-        <div className="card lg:col-span-2 shadow-sm">
+        <div className="card shadow-sm">
           <div className="card-header">
             <span className="card-title">
               <Activity size={14} className="text-gray-500" />
-              Network Traffic & Event Throughput (24 Hours)
+              Traffic Throughput (Hourly)
             </span>
             <div className="flex items-center gap-2 text-xs">
-              <span className="badge badge-green">Real-time Stream</span>
+              <span className="badge badge-green">Dataset Logs</span>
             </div>
           </div>
 
@@ -347,8 +349,46 @@ export default function Dashboard() {
           </div>
 
           <div className="mt-2 pt-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
-            <span>Throughput: ~{data?.events_per_minute ?? 0} eps</span>
-            <span className="font-mono">Sensor: Core Gateway eth0</span>
+            <span>{(data?.total_events ?? 0).toLocaleString()} logged packets</span>
+            <span className="font-mono">Wireless + Campus Core</span>
+          </div>
+        </div>
+
+        {/* Protocol Distribution & 4G/5G Wireless Mix */}
+        <div className="card shadow-sm">
+          <div className="card-header">
+            <span className="card-title">
+              <Wifi size={14} className="text-[#237A3B]" />
+              Protocol Distribution &amp; 4G/5G
+            </span>
+            <span className="badge badge-info">By Packet Count</span>
+          </div>
+
+          <div style={{ height: 190 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={data?.protocol_distribution ?? []}
+                margin={{ top: 10, right: 10, left: -16, bottom: 0 }}
+              >
+                <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="protocol" stroke="#64748B" fontSize={10} tickLine={false} />
+                <YAxis stroke="#64748B" fontSize={10} tickLine={false} axisLine={false} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} />
+                <Bar dataKey="count" name="Packets" radius={[3, 3, 0, 0]}>
+                  {(data?.protocol_distribution ?? []).map((_, idx) => (
+                    <Cell key={`proto-${idx}`} fill={PROTO_COLORS[idx % PROTO_COLORS.length]} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
+            {(data?.wireless_tech_distribution ?? []).map(w => (
+              <span key={w.network_gen} className="font-mono">
+                <strong className="text-[#237A3B]">{w.network_gen}:</strong> {w.count.toLocaleString()}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -398,15 +438,15 @@ export default function Dashboard() {
 
       </div>
 
-      {/* ── Row 4: Live Security Alerts & Event Stream Table ───── */}
+      {/* ── Row 4: Security Alerts & Event Table ───── */}
       <div className="card shadow-sm">
         <div className="card-header">
           <span className="card-title">
             <ShieldAlert size={14} className="text-gray-500" />
-            FortiView Sources & Recent Threat Detections
+            FortiView Sources &amp; Recent Threat Detections
           </span>
           <span className="text-xs text-gray-500 font-mono">
-            {alerts.length} live records
+            {alerts.length} recent records
           </span>
         </div>
 

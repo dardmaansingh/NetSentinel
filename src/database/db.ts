@@ -113,6 +113,9 @@ export class DatabaseManager {
         rssi_dbm INTEGER,
         wifi_band TEXT,
         wifi_channel INTEGER,
+        rsrp_dbm INTEGER,
+        rsrq_db REAL,
+        network_gen TEXT,
         frame_type TEXT,
         frame_subtype TEXT,
         to_ds INTEGER DEFAULT 0,
@@ -341,10 +344,36 @@ export class DatabaseManager {
         bytes INTEGER DEFAULT 0,
         conn_state TEXT,
         log_type TEXT,
+        ap_id TEXT,
+        ssid TEXT,
+        bssid TEXT,
+        wifi_channel INTEGER,
+        wifi_band TEXT,
+        rssi_dbm INTEGER,
+        rsrp_dbm INTEGER,
+        rsrq_db REAL,
+        network_gen TEXT,
         summary_line TEXT,
         created_at TEXT
       );
     `);
+
+    // Safe schema migration for existing SQLite databases missing wireless/cellular columns
+    const safeAlter = (sql: string) => {
+      try { this.db!.run(sql); } catch (_) {}
+    };
+    safeAlter(`ALTER TABLE network_logs ADD COLUMN rsrp_dbm INTEGER;`);
+    safeAlter(`ALTER TABLE network_logs ADD COLUMN rsrq_db REAL;`);
+    safeAlter(`ALTER TABLE network_logs ADD COLUMN network_gen TEXT;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN ap_id TEXT;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN ssid TEXT;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN bssid TEXT;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN wifi_channel INTEGER;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN wifi_band TEXT;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN rssi_dbm INTEGER;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN rsrp_dbm INTEGER;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN rsrq_db REAL;`);
+    safeAlter(`ALTER TABLE user_upload_events ADD COLUMN network_gen TEXT;`);
 
     // 13. USER_UPLOAD_ALERTS Table (Suspicious activity alerts from user CSV upload)
     this.db.run(`

@@ -35,9 +35,9 @@ export class StorageRepository {
           source_port, destination_port, protocol, packet_size, bytes_transferred,
           packet_count, dns_query, log_type, event_type, source_type, message,
           ap_id, ap_location, ssid, bssid, client_mac, source_mac, destination_mac,
-          rssi_dbm, wifi_band, wifi_channel, frame_type, frame_subtype,
+          rssi_dbm, wifi_band, wifi_channel, rsrp_dbm, rsrq_db, network_gen, frame_type, frame_subtype,
           to_ds, from_ds, simulated, extra_metadata, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           log.log_id, log.id || log.log_id, log.event_time, log.timestamp_utc || log.event_time,
           log.source_ip, log.destination_ip, log.source_port, log.destination_port,
@@ -46,7 +46,7 @@ export class StorageRepository {
           log.event_type, log.source_type || 'syslog_e1', log.message,
           log.ap_id, log.ap_location, log.ssid, log.bssid, log.client_mac,
           log.source_mac, log.destination_mac, log.rssi_dbm, log.wifi_band,
-          log.wifi_channel, log.frame_type, log.frame_subtype,
+          log.wifi_channel, log.rsrp_dbm, log.rsrq_db, log.network_gen, log.frame_type, log.frame_subtype,
           log.to_ds || 0, log.from_ds || 0, log.simulated ? 1 : 0, metaStr, now,
         ]
       );
@@ -179,12 +179,18 @@ export class StorageRepository {
         db.execute(
           `INSERT OR REPLACE INTO user_upload_events (
             event_id, upload_id, user_id, event_time, src_ip, dst_ip,
-            src_port, dst_port, protocol, bytes, conn_state, log_type, summary_line, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            src_port, dst_port, protocol, bytes, conn_state, log_type,
+            ap_id, ssid, bssid, wifi_channel, wifi_band, rssi_dbm, rsrp_dbm, rsrq_db, network_gen,
+            summary_line, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             ev.event_id, params.upload_id, params.user_id, ev.time,
             ev.src_ip, ev.dst_ip, ev.src_port, ev.dst_port,
-            ev.protocol, ev.bytes, ev.conn_state, ev.log_type, ev.summary_line, now,
+            ev.protocol, ev.bytes, ev.conn_state, ev.log_type,
+            ev.ap_id || null, ev.ssid || null, ev.bssid || null,
+            ev.wifi_channel ?? null, ev.wifi_band || null, ev.rssi_dbm ?? null,
+            ev.rsrp_dbm ?? null, ev.rsrq_db ?? null, ev.network_gen || null,
+            ev.summary_line, now,
           ]
         );
       }

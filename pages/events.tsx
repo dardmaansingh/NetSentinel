@@ -117,7 +117,7 @@ export default function EventExplorer() {
           </span>
           {liveCount > 0 && (
             <span className="badge badge-green">
-              +{liveCount} live
+              +{liveCount} new
             </span>
           )}
           <button
@@ -136,26 +136,28 @@ export default function EventExplorer() {
           <table className="data-table">
             <thead>
               <tr>
-                <th style={{ width: 140 }}>Event Type</th>
-                <th style={{ width: 140 }}>Timestamp</th>
-                <th style={{ width: 130 }}>Source IP</th>
-                <th style={{ width: 150 }}>Destination IP:Port</th>
-                <th style={{ width: 70 }}>Proto</th>
-                <th>Domain / Activity Info</th>
-                <th style={{ width: 110 }}>AP / Switch</th>
-                <th style={{ width: 50 }}>Action</th>
+                <th style={{ width: 120 }}>Timestamp</th>
+                <th style={{ width: 115 }}>Source IP</th>
+                <th style={{ width: 65 }}>Proto</th>
+                <th style={{ width: 140 }}>SSID / AP</th>
+                <th style={{ width: 130 }}>BSSID</th>
+                <th style={{ width: 70 }}>Channel</th>
+                <th style={{ width: 75 }}>RSSI</th>
+                <th style={{ width: 115 }}>RSRP / RSRQ</th>
+                <th style={{ width: 75 }}>4G/5G</th>
+                <th style={{ width: 140 }}>Destination</th>
+                <th style={{ width: 45 }}>Inspect</th>
               </tr>
             </thead>
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={8} className="text-center py-10 text-gray-400">
-                    Loading live events…
+                  <td colSpan={11} className="text-center py-10 text-gray-400">
+                    Loading wireless events…
                   </td>
                 </tr>
               )}
               {!loading && data?.items.map(ev => {
-                const color = EVENT_TYPE_COLORS[ev.event_type] ?? '#64748B'
                 const isSelected = selected?.id === ev.id
                 return (
                   <tr
@@ -167,39 +169,42 @@ export default function EventExplorer() {
                     }}
                     onClick={() => setSelected(isSelected ? null : ev)}
                   >
-                    <td>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: color }}
-                        />
-                        <span
-                          className="font-medium text-xs truncate"
-                          style={{ color }}
-                        >
-                          {ev.event_type.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                    </td>
                     <td className="font-mono text-gray-500 text-[11px]">
                       {formatTs(ev.timestamp_utc)}
                     </td>
                     <td className="font-mono text-gray-900 font-semibold text-xs">
                       {ev.source_ip ?? '—'}
                     </td>
-                    <td className="font-mono text-gray-600 text-xs">
-                      {ev.destination_ip ? `${ev.destination_ip}:${ev.destination_port ?? 0}` : '—'}
-                    </td>
-                    <td className="font-mono text-gray-500 text-xs uppercase font-semibold">
+                    <td className="font-mono text-green-800 text-xs uppercase font-bold">
                       {ev.protocol ?? '—'}
                     </td>
-                    <td className="text-gray-800 text-xs">
-                      <span className="truncate block max-w-sm">
-                        {ev.domain || ev.username || (ev.bytes_sent ? formatBytes(ev.bytes_sent + (ev.bytes_received ?? 0)) : '—')}
+                    <td className="text-xs">
+                      <span className="font-medium text-gray-800 block truncate max-w-[135px]">
+                        {ev.ssid ?? 'Campus-WiFi'}
+                      </span>
+                      <span className="font-mono text-[10px] text-gray-500">
+                        {ev.ap_id ?? ev.switch_id ?? '—'}
                       </span>
                     </td>
-                    <td className="font-mono text-gray-600 text-xs">
-                      {ev.ap_id ?? ev.switch_id ?? '—'}
+                    <td className="font-mono text-[11px] text-gray-600">
+                      {ev.bssid ?? '—'}
+                    </td>
+                    <td className="font-mono text-xs text-gray-700">
+                      {ev.wifi_channel ? `Ch ${ev.wifi_channel}` : '—'}
+                    </td>
+                    <td className="font-mono text-xs text-gray-800">
+                      {ev.rssi_dbm != null ? `${ev.rssi_dbm} dBm` : '—'}
+                    </td>
+                    <td className="font-mono text-[11px] text-gray-700">
+                      {ev.rsrp_dbm != null ? `${ev.rsrp_dbm} dBm / ${ev.rsrq_db ?? '-9.0'} dB` : '—'}
+                    </td>
+                    <td>
+                      <span className="badge badge-info">
+                        {ev.network_gen ?? '5G-NR'}
+                      </span>
+                    </td>
+                    <td className="font-mono text-gray-600 text-[11px]">
+                      {ev.destination_ip ? `${ev.destination_ip}:${ev.destination_port ?? 0}` : '—'}
                     </td>
                     <td>
                       <button
@@ -256,6 +261,31 @@ export default function EventExplorer() {
             >
               <X size={13} />
             </button>
+          </div>
+
+          <div className="p-3 pb-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#237A3B] mb-2">
+              Wireless &amp; 4G/5G RF Telemetry — Host {selected.source_ip ?? 'Unknown'}
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+              {[
+                ['IP Address', selected.source_ip ?? '—'],
+                ['Protocol', selected.protocol ?? 'TCP'],
+                ['SSID', selected.ssid ?? '—'],
+                ['BSSID', selected.bssid ?? '—'],
+                ['Channel / Band', `${selected.wifi_channel ? `Ch ${selected.wifi_channel}` : '—'} (${selected.wifi_band ?? '5GHz'})`],
+                ['RSSI', selected.rssi_dbm != null ? `${selected.rssi_dbm} dBm` : '—'],
+                ['RSRP (4G/5G)', selected.rsrp_dbm != null ? `${selected.rsrp_dbm} dBm` : '—'],
+                ['RSRQ (4G/5G)', selected.rsrq_db != null ? `${selected.rsrq_db} dB` : '—'],
+                ['Network Gen', selected.network_gen ?? '5G-NR'],
+                ['Access Point', selected.ap_id ?? '—'],
+              ].map(([label, val]) => (
+                <div key={String(label)} className="bg-green-50/70 border border-green-200 rounded p-1.5">
+                  <p className="text-[9px] text-green-800 uppercase font-semibold">{label}</p>
+                  <p className="font-mono text-gray-900 font-semibold text-xs mt-0.5 break-all">{val}</p>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="p-3 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-2">

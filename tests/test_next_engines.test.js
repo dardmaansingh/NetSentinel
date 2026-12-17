@@ -32,7 +32,7 @@ test('E1 (engines/e1_capture): BPF Filter, Clean Parsing, Deduplication & Upload
     assert.strictEqual(e1.matchesBpfFilter({ Protocol: 'ICMP', Destination_Port: 0, Source_IP: '10.0.0.5' }), false);
   });
 
-  await t.test('2. Parses packet into clean structured event with readable summary', async () => {
+  await t.test('2. Parses packet into clean structured event with readable summary & wireless RF enrichment', async () => {
     const clean = await e1.captureAndForward({
       Timestamp: '2026-12-03 10:00:00',
       Source_IP: '10.0.0.5',
@@ -46,6 +46,10 @@ test('E1 (engines/e1_capture): BPF Filter, Clean Parsing, Deduplication & Upload
     assert.ok(clean);
     assert.strictEqual(clean.summary_line, '10.0.0.5 -> 8.8.8.8, port 53, udp, 120 bytes');
     assert.match(clean.syslog_message, /^<134>1 /);
+    // Automatically fills RSSI, SSID, BSSID, Channel, RSRP, RSRQ, 4G/5G when absent in CSV
+    assert.ok(clean.ssid && clean.bssid && clean.wifi_channel > 0);
+    assert.ok(clean.rssi_dbm < 0 && clean.rsrp_dbm < 0 && clean.rsrq_db < 0);
+    assert.ok(['4G-LTE', '5G-NR'].includes(clean.network_gen));
   });
 
   await t.test('3. Removes duplicate traffic records during capture', async () => {
@@ -269,6 +273,12 @@ test('E4 (engines/e4_storage) & Auth: DBMS Tables, Protocol Filtering, Sessions 
 
     const overview = e4.getOverviewMetrics();
     assert.ok(typeof overview.total_events === 'number');
+    assert.ok(Array.isArray(overview.protocol_distribution) && overview.protocol_distribution.length > 0);
+    assert.ok(Array.isArray(overview.wireless_tech_distribution));
+
+    const apDevices = e4.getDevicesPerAccessPoint();
+    assert.ok(Array.isArray(apDevices) && apDevices.length > 0);
+    assert.ok(apDevices.some(ap => ap.connected_devices_count > 0 && ap.devices.length > 0));
   });
 
   await t.test('3. Atomic transaction commit & rollback', () => {

@@ -52,6 +52,7 @@ export class LogAlertManagementEngine {
   getUserByUsername = this.queries.getUserByUsername.bind(this.queries);
   getAuditLogs = this.queries.getAuditLogs.bind(this.queries);
   getIngestionCount = this.queries.getIngestionCount.bind(this.queries);
+  getDevicesPerAccessPoint = this.queries.getDevicesPerAccessPoint.bind(this.queries);
   getUserUploads = this.queries.getUserUploads.bind(this.queries);
   getUserUploadDetail = this.queries.getUserUploadDetail.bind(this.queries);
 

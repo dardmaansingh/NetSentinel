@@ -21,6 +21,7 @@ const NAV_GROUPS = [
     label: 'Network & Fabric',
     items: [
       { to: '/access-points', icon: Wifi,     label: 'WiFi & Controller' },
+      { to: '/ap-devices',    icon: Radio,    label: 'Devices per AP' },
       { to: '/assets',        icon: Database, label: 'Assets & Devices' },
     ],
   },
@@ -45,6 +46,7 @@ const PAGE_LABELS: Record<string, string> = {
   '/events':        'FortiView / Event Explorer',
   '/alerts':        'Security Fabric / Threat Alerts',
   '/access-points': 'WiFi & Switch Controller / Access Points',
+  '/ap-devices':    'WiFi & Switch Controller / Connected Devices by AP',
   '/assets':        'Assets & Identities / Device Inventory',
   '/rules':         'Security Profiles / Detection Rules',
   '/sources':       'Log & Report / Data Sources',
@@ -124,8 +126,7 @@ export default function NextLayout({ children }: { children: React.ReactNode }) 
 
         <div className="flex items-center gap-2.5 text-xs">
           <div className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/20 text-white text-[11px]">
-            <span className="w-2 h-2 rounded-full bg-[#86EFAC] animate-pulse" />
-            <span className="font-mono text-[10px] font-semibold tracking-wide">LIVE</span>
+            <span className="font-mono text-[10px] font-semibold tracking-wide">WIRELESS SOC</span>
           </div>
           <Link href="/alerts" className="p-1.5 hover:bg-[#1C6430] rounded text-white/90 hover:text-white" title="Alerts">
             <Bell size={14} />
